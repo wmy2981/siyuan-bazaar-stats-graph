@@ -68,15 +68,11 @@ const LEGEND_TEXT_OFFSET = 18
 const LEGEND_ITEM_GAP = 22
 const LEGEND_ROW_HEIGHT = 15
 /** Last-updated line geometry: small muted text in the bottom-right corner. */
-const UPDATED_FONT_SIZE = 9
+const UPDATED_FONT_SIZE = 9.5
 const UPDATED_ROW_HEIGHT = 15
-const UPDATED_GAP = 12
-/** One colour per metric; the legend reuses these exact values. */
-const COLORS: Record<Metric, string> = {
-  downloads: '#0f9f8f',
-  rating: '#8264c6',
-  ratings: '#d48a17',
-}
+const UPDATED_GAP = 16
+/** Supported metrics in rendering order validation. */
+const METRICS: ReadonlySet<Metric> = new Set<Metric>(['downloads', 'rating', 'ratings'])
 /**
  * Dotted style for the ratings count line when it shares the right axis with the
  * rating average.
@@ -104,19 +100,48 @@ const LABELS: Record<Metric, { en: string; zh: string }> = {
   ratings: { en: 'Ratings', zh: '评分数' },
 }
 
-/** Theme palettes. The automatic theme emits both and switches with prefers-color-scheme. */
-type PaletteKey = 'background' | 'foreground' | 'title' | 'grid' | 'muted'
+/**
+ * Theme palettes aligned with GitHub Primer and SiYuan (Daylight & Midnight).
+ * The automatic theme emits both and switches with prefers-color-scheme.
+ */
+type PaletteKey = 'background' | 'border' | 'foreground' | 'title' | 'grid' | 'axis' | 'muted' | Metric
 const PALETTE: Record<'light' | 'dark', Record<PaletteKey, string>> = {
-  light: { background: '#f5f8fb', foreground: '#506579', title: '#17324d', grid: '#dce5ed', muted: '#8a99a8' },
-  dark: { background: '#18232f', foreground: '#d5e2ed', title: '#dcebf7', grid: '#344453', muted: '#8fa0ae' },
+  light: {
+    background: '#ffffff',
+    border: '#d1d9e0',
+    foreground: '#59636e',
+    title: '#1f2328',
+    grid: '#eaeef2',
+    axis: '#d1d9e0',
+    muted: '#6e7781',
+    downloads: '#0969da',
+    rating: '#8250df',
+    ratings: '#d16914',
+  },
+  dark: {
+    background: '#0d1117',
+    border: '#30363d',
+    foreground: '#9198a1',
+    title: '#f0f6fc',
+    grid: '#21262d',
+    axis: '#30363d',
+    muted: '#7d8590',
+    downloads: '#58a6ff',
+    rating: '#bc8cff',
+    ratings: '#f0a342',
+  },
 }
-/** Both themes ship in one document, so the cached SVG follows the reader's colour preference. */
+const ERROR_ACCENT = {
+  light: { badge: '#ffebe9', icon: '#cf222e' },
+  dark: { badge: '#3b1c20', icon: '#f85149' },
+} as const
 /**
  * Both palettes are declared as CSS custom properties on the root element and
  * switched with a prefers-color-scheme media query, so one cached document can
  * serve readers in either appearance without a second request.
  */
-const AUTO_STYLE = `<style>svg{--chart-background:${PALETTE.light.background};--chart-foreground:${PALETTE.light.foreground};--chart-title:${PALETTE.light.title};--chart-grid:${PALETTE.light.grid};--chart-muted:${PALETTE.light.muted}}.chart-background{fill:var(--chart-background)}.chart-foreground{fill:var(--chart-foreground)}.chart-title{fill:var(--chart-title)}.chart-grid{stroke:var(--chart-grid)}.chart-muted{fill:var(--chart-muted)}.chart-ring{stroke:var(--chart-background)}@media (prefers-color-scheme:dark){svg{--chart-background:${PALETTE.dark.background};--chart-foreground:${PALETTE.dark.foreground};--chart-title:${PALETTE.dark.title};--chart-grid:${PALETTE.dark.grid};--chart-muted:${PALETTE.dark.muted}}}</style>`
+const AUTO_STYLE = `<style>svg{--chart-background:${PALETTE.light.background};--chart-border:${PALETTE.light.border};--chart-foreground:${PALETTE.light.foreground};--chart-title:${PALETTE.light.title};--chart-grid:${PALETTE.light.grid};--chart-axis:${PALETTE.light.axis};--chart-muted:${PALETTE.light.muted};--chart-downloads:${PALETTE.light.downloads};--chart-rating:${PALETTE.light.rating};--chart-ratings:${PALETTE.light.ratings}}.chart-background{fill:var(--chart-background)}.chart-card{fill:var(--chart-background);stroke:var(--chart-border)}.chart-border{stroke:var(--chart-border)}.chart-foreground{fill:var(--chart-foreground)}.chart-title{fill:var(--chart-title)}.chart-grid{stroke:var(--chart-grid)}.chart-axis{stroke:var(--chart-axis)}.chart-muted{fill:var(--chart-muted)}.chart-ring{stroke:var(--chart-background)}.chart-line-downloads{stroke:var(--chart-downloads)}.chart-line-rating{stroke:var(--chart-rating)}.chart-line-ratings{stroke:var(--chart-ratings)}.chart-fill-downloads{fill:var(--chart-downloads)}.chart-fill-rating{fill:var(--chart-rating)}.chart-fill-ratings{fill:var(--chart-ratings)}@media (prefers-color-scheme:dark){svg{--chart-background:${PALETTE.dark.background};--chart-border:${PALETTE.dark.border};--chart-foreground:${PALETTE.dark.foreground};--chart-title:${PALETTE.dark.title};--chart-grid:${PALETTE.dark.grid};--chart-axis:${PALETTE.dark.axis};--chart-muted:${PALETTE.dark.muted};--chart-downloads:${PALETTE.dark.downloads};--chart-rating:${PALETTE.dark.rating};--chart-ratings:${PALETTE.dark.ratings}}}</style>`
+const ERROR_AUTO_STYLE = `<style>svg{--chart-background:${PALETTE.light.background};--chart-border:${PALETTE.light.border};--chart-foreground:${PALETTE.light.foreground};--chart-title:${PALETTE.light.title};--chart-error-badge:${ERROR_ACCENT.light.badge};--chart-error-icon:${ERROR_ACCENT.light.icon}}.chart-card{fill:var(--chart-background);stroke:var(--chart-border)}.chart-foreground{fill:var(--chart-foreground)}.chart-title{fill:var(--chart-title)}.chart-error-badge{fill:var(--chart-error-badge)}.chart-error-icon{fill:var(--chart-error-icon)}@media (prefers-color-scheme:dark){svg{--chart-background:${PALETTE.dark.background};--chart-border:${PALETTE.dark.border};--chart-foreground:${PALETTE.dark.foreground};--chart-title:${PALETTE.dark.title};--chart-error-badge:${ERROR_ACCENT.dark.badge};--chart-error-icon:${ERROR_ACCENT.dark.icon}}}</style>`
 
 /**
  * Themes that let one cached document follow the reader: `auto` switches the
@@ -258,24 +283,35 @@ function wrapText(text: string, maxUnits: number): string[] {
 const CHINESE_LANGUAGES = 'zh-CN,zh-SG,zh-TW,zh-HK,zh-MO,zh-Hans,zh-Hant,zh'
 
 /** Expected failures render as SVG with HTTP 200 so a README never shows a broken image. */
-function errorBody(message: string, hint: string): string {
+function errorBody(message: string, hint: string, dynamic = false, squareCard = false): string {
   const lines = wrapText(hint, 96)
   const fontSize = Math.max(9, Math.min(13, 142 / Math.max(1, lines.length) - 3))
   const lineHeight = fontSize + 6
+  const card = squareCard
+    ? `<rect width="100%" height="100%" fill="${PALETTE.light.background}"/><rect x="0.5" y="0.5" width="799" height="219" fill="none" stroke="${PALETTE.light.border}" stroke-width="1"/>`
+    : `<rect x="0.5" y="0.5" width="799" height="219" rx="6" ${
+        dynamic
+          ? `class="chart-card" fill="${PALETTE.light.background}" stroke="${PALETTE.light.border}"`
+          : `fill="${PALETTE.light.background}" stroke="${PALETTE.light.border}"`
+      } stroke-width="1"/>`
+  const titlePaint = dynamic ? `class="chart-title" fill="${PALETTE.light.title}"` : `fill="${PALETTE.light.title}"`
+  const hintPaint = dynamic ? `class="chart-foreground" fill="${PALETTE.light.foreground}"` : `fill="${PALETTE.light.foreground}"`
+  const badgePaint = dynamic ? `class="chart-error-badge" fill="${ERROR_ACCENT.light.badge}"` : `fill="${ERROR_ACCENT.light.badge}"`
+  const iconPaint = dynamic ? `class="chart-error-icon" fill="${ERROR_ACCENT.light.icon}"` : `fill="${ERROR_ACCENT.light.icon}"`
   const hintSvg = lines
-    .map((line, index) => `<text x="32" y="${num(79 + index * lineHeight)}" fill="#506579" font-size="${num(fontSize)}">${escapeXml(line)}</text>`)
+    .map((line, index) => `<text x="32" y="${num(79 + index * lineHeight)}" ${hintPaint} font-size="${num(fontSize)}">${escapeXml(line)}</text>`)
     .join('')
-  return `<rect width="100%" height="100%" rx="8" fill="#f5f8fb"/><circle cx="34" cy="35" r="10" fill="#c45656"/><text x="34" y="40" text-anchor="middle" fill="#ffffff" font-size="13" font-weight="700">!</text><text x="54" y="41" fill="#17324d" font-size="17" font-weight="600">${escapeXml(fitText(message, 710, 17))}</text>${hintSvg}`
+  return `${card}<circle cx="38" cy="36" r="11" ${badgePaint}/><text x="38" y="40.5" text-anchor="middle" ${iconPaint} font-size="13" font-weight="700">!</text><text x="58" y="41" ${titlePaint} font-size="16" font-weight="600">${escapeXml(fitText(message, 710, 16))}</text>${hintSvg}`
 }
 
 /** Single-language error document. */
-export function renderErrorChart(message: string, hint: string, kind = 'error', lang: ResolvedLanguage = 'en'): string {
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="220" viewBox="0 0 800 220" role="img" aria-labelledby="error-title error-hint" data-kind="${escapeXml(kind)}" data-lang="${lang}" font-family="${FONT}"><title id="error-title">${escapeXml(message)}</title><desc id="error-hint">${escapeXml(hint)}</desc>${errorBody(message, hint)}</svg>`
+export function renderErrorChart(message: string, hint: string, kind = 'error', lang: ResolvedLanguage = 'en', squareCard = false): string {
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="220" viewBox="0 0 800 220" role="img" aria-labelledby="error-title error-hint" data-kind="${escapeXml(kind)}" data-lang="${lang}" font-family="${FONT}"><title id="error-title">${escapeXml(message)}</title><desc id="error-hint">${escapeXml(hint)}</desc>${errorBody(message, hint, false, squareCard)}</svg>`
 }
 
-/** Bilingual error document; the reader's language selects the branch. */
+/** Bilingual error document; the reader's language and colour scheme select the presentation. */
 export function renderAutoErrorChart(enMessage: string, enHint: string, zhMessage: string, zhHint: string, kind = 'error'): string {
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="220" viewBox="0 0 800 220" role="img" aria-labelledby="error-title error-hint" data-kind="${escapeXml(kind)}" data-lang="auto" font-family="${FONT}"><title id="error-title">${escapeXml(enMessage)} / ${escapeXml(zhMessage)}</title><desc id="error-hint">${escapeXml(enHint)} / ${escapeXml(zhHint)}</desc><switch><g systemLanguage="${CHINESE_LANGUAGES}" lang="zh-CN">${errorBody(zhMessage, zhHint)}</g><g lang="en">${errorBody(enMessage, enHint)}</g></switch></svg>`
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="220" viewBox="0 0 800 220" role="img" aria-labelledby="error-title error-hint" data-kind="${escapeXml(kind)}" data-lang="auto" font-family="${FONT}"><title id="error-title">${escapeXml(enMessage)} / ${escapeXml(zhMessage)}</title><desc id="error-hint">${escapeXml(enHint)} / ${escapeXml(zhHint)}</desc>${ERROR_AUTO_STYLE}<switch><g systemLanguage="${CHINESE_LANGUAGES}" lang="zh-CN">${errorBody(zhMessage, zhHint, true)}</g><g lang="en">${errorBody(enMessage, enHint, true)}</g></switch></svg>`
 }
 
 /**
@@ -305,7 +341,7 @@ export function renderChart(points: ChartPoint[], options: ChartOptions): string
 function renderChartDocument(points: ChartPoint[], options: ChartOptions, lang: ResolvedLanguage, bodyOnly = false): string {
   const width = Math.max(1, Number.isFinite(options.width) ? options.width : 800)
   const height = Math.max(1, Number.isFinite(options.height) ? options.height : 400)
-  const metrics = [...new Set(options.metrics)].filter((metric): metric is Metric => metric in COLORS)
+  const metrics = [...new Set(options.metrics)].filter((metric): metric is Metric => METRICS.has(metric))
   /**
    * Rating and ratings share the right axis, so the count line is dotted to stay
    * readable where the two coincide.
@@ -342,12 +378,16 @@ function renderChartDocument(points: ChartPoint[], options: ChartOptions, lang: 
   const maxTime = times[times.length - 1]
   const hasTime = times.length > 0
 
-  /** Plot insets: room for axis labels, the title and the legend. */
-  const left = metrics.includes('downloads') ? Math.min(60, width * 0.18) : 18
-  const right = metrics.some((metric) => metric !== 'downloads') ? Math.min(65, width * 0.2) : 18
-  const titleSpace = options.title ? 50 : 14
+  /** Plot insets: GitHub/SiYuan card padding plus room for axes, title and legend. */
+  const compact = width < 440 || height < 240
+  const padX = compact ? 14 : 20
+  const padBottom = compact ? 8 : 12
+  const left = metrics.includes('downloads') ? Math.max(padX + 26, Math.min(62, width * 0.18)) : padX
+  const right = metrics.some((metric) => metric !== 'downloads') ? Math.max(padX + 28, Math.min(68, width * 0.2)) : padX
+  const titleSpace = options.title ? (compact ? 42 : 48) : compact ? 14 : 18
+  const footerWidth = Math.max(1, width - padX * 2)
   const legend = options.legend
-    ? legendRows(metrics, width - left - right, lang, new Map(metrics.map((metric) => [metric, series.get(metric)?.at(-1)?.points.at(-1)])))
+    ? legendRows(metrics, footerWidth, lang, new Map(metrics.map((metric) => [metric, series.get(metric)?.at(-1)?.points.at(-1)])))
     : []
   /**
    * The last-updated line reports the upstream data's newest observation, not
@@ -362,10 +402,15 @@ function renderChartDocument(points: ChartPoint[], options: ChartOptions, lang: 
   const lastLegendRow = legend.at(-1) ?? []
   const lastLegendWidth =
     lastLegendRow.reduce((sum, item) => sum + LEGEND_TEXT_OFFSET + item.width, 0) + Math.max(0, lastLegendRow.length - 1) * LEGEND_ITEM_GAP
-  const updatedBelow = showUpdated && (!legend.length || lastLegendWidth + UPDATED_GAP + measureText(updatedText, UPDATED_FONT_SIZE) > width - left - right)
-  const bottom = 27 + Math.max(0, legend.length - 1) * LEGEND_ROW_HEIGHT + (legend.length ? 14 : 0) + (updatedBelow ? UPDATED_ROW_HEIGHT : 0)
+  const updatedBelow = showUpdated && (!legend.length || lastLegendWidth + UPDATED_GAP + measureText(updatedText, UPDATED_FONT_SIZE) > footerWidth)
+  const bottom =
+    (compact ? 26 : 28) +
+    padBottom +
+    (legend.length ? (compact ? 12 : 14) + (legend.length - 1) * LEGEND_ROW_HEIGHT : 0) +
+    (updatedBelow ? UPDATED_ROW_HEIGHT : 0)
   const plotWidth = Math.max(1, width - left - right)
   const plotHeight = Math.max(1, height - titleSpace - bottom)
+  const baselineY = titleSpace + plotHeight
   const x = (t: number): number => (hasTime && maxTime !== minTime ? left + ((t - minTime) / (maxTime - minTime)) * plotWidth : left + plotWidth / 2)
 
   /** Rating is fixed at 1-5; downloads and counts scale to their own maximum. */
@@ -390,6 +435,7 @@ function renderChartDocument(points: ChartPoint[], options: ChartOptions, lang: 
    */
   const paint = (name: PaletteKey, kind: 'fill' | 'stroke', cls = `chart-${name}`): string =>
     dynamic ? `class="${cls}" ${kind}="${PALETTE.light[name]}"` : `${kind}="${palette[name]}"`
+  const paintMetric = (metric: Metric, kind: 'fill' | 'stroke'): string => paint(metric, kind, `chart-${kind === 'stroke' ? 'line' : 'fill'}-${metric}`)
   const svg: string[] = bodyOnly
     ? []
     : [
@@ -400,21 +446,41 @@ function renderChartDocument(points: ChartPoint[], options: ChartOptions, lang: 
       ]
   // A transparent chart skips the background card entirely: the plot, grid and
   // labels paint directly onto whatever the reader places the image over. A
-  // rasterised card is square so that no pixel of the PNG stays see-through.
-  if (!transparent) svg.push(`<rect width="100%" height="100%"${options.squareCard ? '' : ' rx="8"'} ${paint('background', 'fill')}/>`)
+  // rasterised card is square so that no pixel of the PNG stays see-through,
+  // while SVG cards carry GitHub/SiYuan's 6px radius and subtle 1px border.
+  if (!transparent) {
+    if (options.squareCard) {
+      svg.push(`<rect width="100%" height="100%" ${paint('background', 'fill')}/>`)
+      svg.push(
+        `<rect x="0.5" y="0.5" width="${num(Math.max(0, width - 1))}" height="${num(Math.max(0, height - 1))}" fill="none" ${paint('border', 'stroke')} stroke-width="1"/>`,
+      )
+    } else if (dynamic) {
+      svg.push(
+        `<rect x="0.5" y="0.5" width="${num(Math.max(0, width - 1))}" height="${num(Math.max(0, height - 1))}" rx="6" class="chart-card" fill="${PALETTE.light.background}" stroke="${PALETTE.light.border}" stroke-width="1"/>`,
+      )
+    } else {
+      svg.push(
+        `<rect x="0.5" y="0.5" width="${num(Math.max(0, width - 1))}" height="${num(Math.max(0, height - 1))}" rx="6" fill="${palette.background}" stroke="${palette.border}" stroke-width="1"/>`,
+      )
+    }
+  }
 
   if (options.title) {
-    const room = width - left - 14
-    const title = fitText(options.repo, room, 15)
-    svg.push(`<text x="${num(left)}" y="23" ${paint('title', 'fill')} font-size="15" font-weight="600">${escapeXml(title)}</text>`)
+    const titleSize = compact ? 13 : 14
+    const title = fitText(options.repo, footerWidth, titleSize)
+    svg.push(
+      `<text x="${num(padX)}" y="${compact ? 24 : 28}" ${paint('title', 'fill')} font-size="${titleSize}" font-weight="600" letter-spacing="-0.01em">${escapeXml(title)}</text>`,
+    )
   }
 
   const gridMetric = metrics.includes('downloads') ? 'downloads' : metrics[0]
   if (gridMetric) {
     for (const tick of scales[gridMetric]!.ticks) {
       const yy = y(gridMetric, tick)
-      if (options.grid) {
-        svg.push(`<line x1="${num(left)}" y1="${num(yy)}" x2="${num(width - right)}" y2="${num(yy)}" ${paint('grid', 'stroke')} stroke-width="1"/>`)
+      if (options.grid && Math.abs(yy - baselineY) >= 0.5) {
+        svg.push(
+          `<line data-grid="true" x1="${num(left)}" y1="${num(yy)}" x2="${num(width - right)}" y2="${num(yy)}" ${paint('grid', 'stroke')} stroke-width="1" stroke-dasharray="3 3"/>`,
+        )
       }
     }
   }
@@ -422,7 +488,7 @@ function renderChartDocument(points: ChartPoint[], options: ChartOptions, lang: 
   if (metrics.includes('downloads')) {
     for (const tick of scales.downloads!.ticks) {
       svg.push(
-        `<text x="${num(left - 7)}" y="${num(y('downloads', tick) + 3)}" text-anchor="end" ${paint('foreground', 'fill')} font-size="10">${formatValue(tick)}</text>`,
+        `<text x="${num(left - 8)}" y="${num(y('downloads', tick) + 3.5)}" text-anchor="end" ${paint('foreground', 'fill')} font-size="10">${formatValue(tick)}</text>`,
       )
     }
   }
@@ -437,13 +503,11 @@ function renderChartDocument(points: ChartPoint[], options: ChartOptions, lang: 
             )
           : undefined
       const label = railMetric === 'rating' ? `${formatValue(tick)}${paired === undefined ? '' : ` / ${formatValue(paired)}`}` : formatValue(tick)
-      svg.push(`<text x="${num(width - right + 7)}" y="${num(y(railMetric, tick) + 3)}" ${paint('foreground', 'fill')} font-size="10">${label}</text>`)
+      svg.push(`<text x="${num(width - right + 8)}" y="${num(y(railMetric, tick) + 3.5)}" ${paint('foreground', 'fill')} font-size="10">${label}</text>`)
     }
   }
 
-  svg.push(
-    `<line x1="${num(left)}" y1="${num(titleSpace + plotHeight)}" x2="${num(width - right)}" y2="${num(titleSpace + plotHeight)}" ${paint('grid', 'stroke')}/>`,
-  )
+  svg.push(`<line x1="${num(left)}" y1="${num(baselineY)}" x2="${num(width - right)}" y2="${num(baselineY)}" ${paint('axis', 'stroke')} stroke-width="1"/>`)
   if (hasTime) {
     const tickCount = maxTime === minTime ? 1 : Math.max(2, Math.min(width >= 640 ? 6 : width >= 440 ? 5 : 4, Math.floor(plotWidth / 88) + 1))
     const labels = new Set<string>()
@@ -454,8 +518,9 @@ function renderChartDocument(points: ChartPoint[], options: ChartOptions, lang: 
       labels.add(label)
       const anchor = i === 0 ? 'start' : i === tickCount - 1 ? 'end' : 'middle'
       const xx = i === 0 ? left : i === tickCount - 1 ? width - right : x(timestamp)
+      svg.push(`<line x1="${num(xx)}" y1="${num(baselineY)}" x2="${num(xx)}" y2="${num(baselineY + 3.5)}" ${paint('axis', 'stroke')} stroke-width="1"/>`)
       svg.push(
-        `<text x="${num(xx)}" y="${num(titleSpace + plotHeight + 17)}" text-anchor="${anchor}" ${paint('foreground', 'fill')} font-size="10">${label}</text>`,
+        `<text x="${num(xx)}" y="${num(baselineY + (compact ? 16 : 18))}" text-anchor="${anchor}" ${paint('foreground', 'fill')} font-size="10">${label}</text>`,
       )
     }
   }
@@ -471,7 +536,6 @@ function renderChartDocument(points: ChartPoint[], options: ChartOptions, lang: 
    * solid marks rather than sit on a background-coloured band.
    */
   for (const metric of metrics) {
-    const color = COLORS[metric]
     const halo = !transparent && !(dashRatings && metric === 'ratings')
     for (const { points: segment } of series.get(metric)!) {
       if (segment.length <= 1) continue
@@ -479,7 +543,7 @@ function renderChartDocument(points: ChartPoint[], options: ChartOptions, lang: 
       if (metric === 'downloads' && options.area) {
         const baseline = num(y(metric, 0))
         svg.push(
-          `<path d="M ${coordinates.replaceAll(' ', ' L ')} L ${num(x(segment[segment.length - 1].t))},${baseline} L ${num(x(segment[0].t))},${baseline} Z" fill="${color}" opacity="0.13"/>`,
+          `<path d="M ${coordinates.replaceAll(' ', ' L ')} L ${num(x(segment[segment.length - 1].t))},${baseline} L ${num(x(segment[0].t))},${baseline} Z" ${paintMetric(metric, 'fill')} opacity="0.1"/>`,
         )
       }
       if (halo) {
@@ -492,28 +556,31 @@ function renderChartDocument(points: ChartPoint[], options: ChartOptions, lang: 
 
   for (const metric of metrics) {
     const segments = series.get(metric)!
-    const color = COLORS[metric]
     for (const { points: segment, start } of segments) {
       const coordinates = segment.map((point) => `${num(x(point.t))},${num(y(metric, point.value))}`).join(' ')
       if (segment.length === 1) {
         const point = segment[0]
-        svg.push(`<circle cx="${num(x(point.t))}" cy="${num(y(metric, point.value))}" r="2.5" fill="${color}"/>`)
+        svg.push(`<circle cx="${num(x(point.t))}" cy="${num(y(metric, point.value))}" r="2.5" ${paintMetric(metric, 'fill')}/>`)
       } else if (segment.length > 1) {
         // Round caps are the style here, not a hazard: the near-zero dash turns
         // each dash into a neat dot, and the solid lines use round caps as before.
         const dotted = dashRatings && metric === 'ratings'
         svg.push(
-          `<polyline data-metric="${metric}" data-start="${start}" points="${coordinates}" fill="none" stroke="${color}" stroke-width="2"${dotted ? ` stroke-dasharray="${RATINGS_DASHARRAY}"` : ''} stroke-linejoin="round" stroke-linecap="round"/>`,
+          `<polyline data-metric="${metric}" data-start="${start}" points="${coordinates}" fill="none" ${paintMetric(metric, 'stroke')} stroke-width="2"${dotted ? ` stroke-dasharray="${RATINGS_DASHARRAY}"` : ''} stroke-linejoin="round" stroke-linecap="round"/>`,
         )
       }
     }
     const last = segments.at(-1)?.points.at(-1)
     // The endpoint ring is stroked in the background colour to lift the dot off
     // the line; a transparent chart has no background, so it omits the ring.
-    if (last)
-      svg.push(
-        `<circle data-endpoint="${metric}" cx="${num(x(last.t))}" cy="${num(y(metric, last.value))}" r="3.5" fill="${color}"${transparent ? '' : ` ${paint('background', 'stroke', 'chart-ring')} stroke-width="1.5"`}/>`,
-      )
+    if (last) {
+      const endpointPaint = transparent
+        ? paintMetric(metric, 'fill')
+        : dynamic
+          ? `class="chart-fill-${metric} chart-ring" fill="${PALETTE.light[metric]}" stroke="${PALETTE.light.background}" stroke-width="1.75"`
+          : `fill="${palette[metric]}" stroke="${palette.background}" stroke-width="1.75"`
+      svg.push(`<circle data-endpoint="${metric}" cx="${num(x(last.t))}" cy="${num(y(metric, last.value))}" r="3.5" ${endpointPaint}/>`)
+    }
   }
 
   if (!all.length) {
@@ -523,13 +590,14 @@ function renderChartDocument(points: ChartPoint[], options: ChartOptions, lang: 
     )
   }
   for (let row = 0; row < legend.length; row++) {
-    let xx = left
-    const yy = height - (updatedBelow ? UPDATED_ROW_HEIGHT : 0) - (legend.length - row - 1) * LEGEND_ROW_HEIGHT - 6
+    let xx = padX
+    const yy = height - padBottom - (updatedBelow ? UPDATED_ROW_HEIGHT : 0) - (legend.length - row - 1) * LEGEND_ROW_HEIGHT
     for (const { metric, label, width: labelWidth } of legend[row]) {
       const textX = xx + LEGEND_TEXT_OFFSET
-      const available = Math.max(1, width - right - textX - 2)
+      const available = Math.max(1, width - padX - textX - 2)
+      const dotted = dashRatings && metric === 'ratings'
       svg.push(
-        `<line data-legend="${metric}" x1="${num(xx)}" y1="${num(yy - 3)}" x2="${num(xx + LEGEND_LINE_WIDTH)}" y2="${num(yy - 3)}" stroke="${COLORS[metric]}" stroke-width="2"${dashRatings && metric === 'ratings' ? ` stroke-dasharray="${RATINGS_DASHARRAY}" stroke-linecap="round"` : ''}/>`,
+        `<line data-legend="${metric}" x1="${num(xx)}" y1="${num(yy - 3.5)}" x2="${num(xx + LEGEND_LINE_WIDTH)}" y2="${num(yy - 3.5)}" ${paintMetric(metric, 'stroke')} stroke-width="${dotted ? '2' : '2.5'}"${dotted ? ` stroke-dasharray="${RATINGS_DASHARRAY}"` : ''} stroke-linecap="round"/>`,
       )
       svg.push(`<text x="${num(textX)}" y="${num(yy)}" ${paint('foreground', 'fill')} font-size="10">${escapeXml(fitText(label, available, 10))}</text>`)
       xx += LEGEND_TEXT_OFFSET + labelWidth + LEGEND_ITEM_GAP
@@ -540,7 +608,7 @@ function renderChartDocument(points: ChartPoint[], options: ChartOptions, lang: 
     // own row below the legend otherwise. The muted palette colour keeps it in
     // the same visual family as the axis labels.
     svg.push(
-      `<text data-updated="true" x="${num(width - right)}" y="${num(height - 6)}" text-anchor="end" ${paint('muted', 'fill')} font-size="${UPDATED_FONT_SIZE}">${escapeXml(updatedText)}</text>`,
+      `<text data-updated="true" x="${num(width - padX)}" y="${num(height - padBottom)}" text-anchor="end" ${paint('muted', 'fill')} font-size="${UPDATED_FONT_SIZE}">${escapeXml(updatedText)}</text>`,
     )
   }
   if (!bodyOnly) svg.push('</svg>')

@@ -134,7 +134,7 @@ function errorChart(url: URL, error: ChartError): string {
 async function pngError(url: URL, error: ChartError): Promise<Response> {
   const lang: ResolvedLanguage = url.searchParams.get('lang') === 'zh' ? 'zh' : 'en'
   const text = localizeError(error.code, error.values, lang)
-  const chart = renderErrorChart(text.message, text.hint, 'error', lang)
+  const chart = renderErrorChart(text.message, text.hint, 'error', lang, true)
   try {
     return png(await svgToPng(chart, lang), 200, true)
   } catch (cause) {

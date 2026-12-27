@@ -685,15 +685,27 @@ input[aria-invalid='true'] {
 }
 
 .metric-dot-downloads {
-  background: #0f9f8f;
+  background: #0969da;
 }
 
 .metric-dot-rating {
-  background: var(--violet);
+  background: #8250df;
 }
 
 .metric-dot-ratings {
-  background: var(--amber);
+  background: #d16914;
+}
+
+:root[data-color-mode='dark'] .metric-dot-downloads {
+  background: #58a6ff;
+}
+
+:root[data-color-mode='dark'] .metric-dot-rating {
+  background: #bc8cff;
+}
+
+:root[data-color-mode='dark'] .metric-dot-ratings {
+  background: #f0a342;
 }
 
 /* Segmented radio groups (range, theme, size presets). */
@@ -1094,7 +1106,7 @@ input[aria-invalid='true'] {
   max-width: 100%;
   height: auto;
   margin: 0;
-  border-radius: 8px;
+  border-radius: 6px;
   filter: drop-shadow(0 18px 40px var(--plot-shadow));
   opacity: 1;
   transition: opacity 160ms ease;

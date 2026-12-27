@@ -34,7 +34,9 @@ describe('renderChart', () => {
       options({ theme }),
     )
     expect(svg).toContain(`data-endpoint="downloads"`)
-    expect(svg).toContain(theme === 'dark' ? '#18232f' : '#f5f8fb')
+    expect(svg).toContain(theme === 'dark' ? '#0d1117' : '#ffffff')
+    expect(svg).toContain(theme === 'dark' ? 'stroke="#30363d"' : 'stroke="#d1d9e0"')
+    expect(svg).toContain('rx="6"')
     expect(svg).not.toMatch(/<script\b|<link\b|<image\b|\shref\s*=|@import|url\s*\(/i)
     expect(svg).toContain("-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif")
   })
@@ -48,10 +50,14 @@ describe('renderChart', () => {
       options({ theme: 'auto' }),
     )
     expect(svg).toContain('@media (prefers-color-scheme:dark)')
-    expect(svg).toContain(`--chart-background:${'#f5f8fb'}`)
-    expect(svg).toContain(`--chart-background:${'#18232f'}`)
-    expect(svg).toContain('class="chart-foreground" fill="#506579"')
-    expect(svg).toContain('class="chart-ring" stroke="#f5f8fb"')
+    expect(svg).toContain('--chart-background:#ffffff')
+    expect(svg).toContain('--chart-background:#0d1117')
+    expect(svg).toContain('--chart-border:#d1d9e0')
+    expect(svg).toContain('--chart-border:#30363d')
+    expect(svg).toContain('--chart-downloads:#0969da')
+    expect(svg).toContain('--chart-downloads:#58a6ff')
+    expect(svg).toContain('class="chart-foreground" fill="#59636e"')
+    expect(svg).toContain('class="chart-ring" stroke="#ffffff"')
     for (const theme of ['light', 'dark'] as const) {
       const fixed = renderChart([{ t: time(1), d: 1 }], options({ theme }))
       expect(fixed).not.toContain('<style>')
@@ -109,9 +115,19 @@ describe('renderChart', () => {
     expect(svg).toContain('data-metric="downloads"')
     expect(svg).toContain('data-metric="rating"')
     expect(svg).toContain('data-metric="ratings"')
-    expect(svg).toContain('#0f9f8f')
-    expect(svg).toContain('#8264c6')
-    expect(svg).toContain('#d48a17')
+    expect(svg).toContain('#0969da')
+    expect(svg).toContain('#8250df')
+    expect(svg).toContain('#d16914')
+    const darkSvg = renderChart(
+      [
+        { t: time(1), d: 10, a: 3.5, c: 4 },
+        { t: time(2), d: 20, a: 4.5, c: 8 },
+      ],
+      options({ theme: 'dark', metrics: ['downloads', 'rating', 'ratings'] }),
+    )
+    expect(darkSvg).toContain('#58a6ff')
+    expect(darkSvg).toContain('#bc8cff')
+    expect(darkSvg).toContain('#f0a342')
     expect(svg).toContain('Downloads (L) 20')
     expect(svg).toContain('Rating (R) 4.5')
     expect(svg).toContain('Ratings (R) 8')
@@ -150,8 +166,8 @@ describe('renderChart', () => {
       { t: time(2), d: 20, a: 5, c: 3 },
     ]
     for (const [theme, background] of [
-      ['light', '#f5f8fb'],
-      ['dark', '#18232f'],
+      ['light', '#ffffff'],
+      ['dark', '#0d1117'],
     ] as const) {
       const svg = renderChart(points, options({ theme, metrics: ['downloads', 'rating', 'ratings'], area: true }))
       const halos = [...svg.matchAll(/<polyline data-halo="([^"]+)" points="([^"]+)"[^>]*stroke="([^"]+)" stroke-width="([\d.]+)"/g)]
@@ -176,7 +192,7 @@ describe('renderChart', () => {
       expect(svg).toContain('data-endpoint="ratings"')
     }
     const auto = renderChart(points, options({ theme: 'auto', metrics: ['downloads', 'rating', 'ratings'] }))
-    expect(auto).toMatch(/<polyline data-halo="rating"[^>]*class="chart-ring" stroke="#f5f8fb"/)
+    expect(auto).toMatch(/<polyline data-halo="rating"[^>]*class="chart-ring" stroke="#ffffff"/)
     const single = renderChart([{ t: time(1), a: 4 }], options({ metrics: ['rating'] }))
     expect(single).not.toContain('data-halo')
     expect(single).toContain('<circle')
@@ -191,7 +207,8 @@ describe('renderChart', () => {
       options({ metrics: ['downloads', 'ratings'] }),
     )
     expect(svg).toContain('data-metric="ratings"')
-    expect(svg).not.toContain('stroke-dasharray')
+    expect(svg).not.toMatch(/<polyline data-metric="ratings"[^>]*stroke-dasharray/)
+    expect(svg).not.toMatch(/<line data-legend="ratings"[^>]*stroke-dasharray/)
   })
 
   it('breaks a line at missing ratings instead of interpolating', () => {
@@ -251,7 +268,7 @@ describe('renderChart', () => {
     expect(updatedY(wide)).toBe(legendY(wide))
     // Narrow: it drops below the legend, and the plot still sits above both.
     expect(updatedY(narrow)).toBeGreaterThan(legendY(narrow))
-    expect(updatedY(narrow)).toBe(194)
+    expect(updatedY(narrow)).toBe(192)
     expect(legendY(narrow)).toBeGreaterThan(baseline(narrow))
     expect(narrow).toContain('data-metric="ratings"')
   })
@@ -286,7 +303,7 @@ describe('renderChart', () => {
     expect(svg).toContain('data-start="3001"')
     const allY = lines.flatMap((line) => line[1].split(' ').map((pair) => Number(pair.split(',')[1])))
     expect(Math.min(...allY)).toBeLessThan(83)
-    expect(Math.max(...allY)).toBeGreaterThan(358)
+    expect(Math.max(...allY)).toBeGreaterThan(345)
   })
 
   it('honors switches and draws area only for downloads', () => {
@@ -306,7 +323,7 @@ describe('renderChart', () => {
     )
     expect(svg).not.toContain('owner/project ·')
     expect(svg).not.toContain('Downloads (L)')
-    expect(svg).not.toContain(`stroke="#dce5ed" stroke-width="1"`)
+    expect(svg).not.toContain('data-grid="true"')
     expect(svg).toContain('<path')
     expect(svg).not.toContain('<path data-metric="rating"')
   })
@@ -326,7 +343,7 @@ describe('renderChart', () => {
     // The SVG still follows the reader, so text and grid stay legible on either
     // page colour; only the background is gone.
     expect(svg).toContain('@media (prefers-color-scheme:dark)')
-    expect(svg).toContain('class="chart-foreground" fill="#506579"')
+    expect(svg).toContain('class="chart-foreground" fill="#59636e"')
     expect(svg).toContain('data-metric="downloads"')
     expect(svg).toContain('data-endpoint="downloads"')
   })

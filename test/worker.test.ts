@@ -289,7 +289,7 @@ describe('PNG Worker', () => {
     expect(svg).toContain('>owner/repo</text>')
     // The card is painted into the raster, edge to edge, so an image viewer cannot
     // repaint the background; halos and rings stay because they belong to it.
-    expect(svg).toContain('<rect width="100%" height="100%" fill="#f5f8fb"/>')
+    expect(svg).toContain('<rect width="100%" height="100%" fill="#ffffff"/>')
     expect(svg).toContain('data-halo')
     // A raster cannot follow the reader, so the language resolves to English and
     // the palette is fixed instead of shipped as CSS custom properties.
@@ -308,7 +308,7 @@ describe('PNG Worker', () => {
     // No card, halos or background-coloured rings: the pixels stay transparent.
     expect(svg).not.toContain('<rect width="100%"')
     expect(svg).not.toContain('data-halo')
-    expect(svg).not.toContain('#f5f8fb')
+    expect(svg).not.toContain('#ffffff')
     expect(svg).not.toContain('<style>')
     expect(svg).toContain('data-metric="downloads"')
   })
@@ -319,8 +319,8 @@ describe('PNG Worker', () => {
     const svg = lastSvg()
     expect(svg).toContain('data-lang="zh"')
     expect(svg).toContain('下载量 (左轴) 42')
-    expect(svg).toContain('fill="#18232f"')
-    expect(svg).toContain('fill="#d5e2ed"')
+    expect(svg).toContain('fill="#0d1117"')
+    expect(svg).toContain('fill="#9198a1"')
     expect(svg).not.toContain('<switch>')
   })
 
