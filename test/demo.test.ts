@@ -103,6 +103,7 @@ function loadDemo(fetch, switches = null) {
       'code-url',
       'code-html',
       'code-markdown',
+      'code-json',
     ].map((id) => [`#${id}`, element()]),
   )
   nodes['#repo'].value = 'owner/repo'
@@ -377,10 +378,12 @@ describe('embed snippets', () => {
     expect(plainText(markup)).toBe(`![SiYuan bazaar package trends for owner/repo](${url})`)
   })
 
-  it('leaves the chart URL snippet unhighlighted', () => {
+  it('leaves the chart URL and JSON API snippets unhighlighted', () => {
     const { nodes } = loadDemo(vi.fn(async () => svg()))
     expect(nodes['#code-url'].textContent).toMatch(/^https:\/\/charts\.test\/api\/chart\/owner\/repo\?/)
     expect(nodes['#code-url'].innerHTML).toBeUndefined()
+    expect(nodes['#code-json'].textContent).toBe('https://charts.test/api/data/chart/owner/repo?range=30d')
+    expect(nodes['#code-json'].innerHTML).toBeUndefined()
   })
 
   it('uses the GitHub syntax palette in both themes', () => {
@@ -465,6 +468,7 @@ describe('developer card mode in demo builder', () => {
         'code-url',
         'code-html',
         'code-markdown',
+        'code-json',
       ].map((id) => [`#${id}`, element()]),
     )
     nodes['#repo'].value = 'wmy2981/ai-title-siyuan'
@@ -505,5 +509,6 @@ describe('developer card mode in demo builder', () => {
     expect(nodes['#plot-endpoint'].textContent).toBe('/api/developer/wmy2981')
     expect(plainText(nodes['#code-html'].innerHTML)).toBe(`<img\n  src="${url}"\n  alt="SiYuan bazaar developer profile for wmy2981"\n  width="540"\n>`)
     expect(plainText(nodes['#code-markdown'].innerHTML)).toBe(`![SiYuan bazaar developer profile for wmy2981](${url})`)
+    expect(nodes['#code-json'].textContent).toBe('https://charts.test/api/data/developer/wmy2981?type=plugins&lang=zh')
   })
 })

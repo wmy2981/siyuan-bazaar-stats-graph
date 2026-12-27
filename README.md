@@ -32,6 +32,8 @@ GET /api/chart/{owner}/{repo}
 GET /api/png/chart/{owner}/{repo}
 GET /api/developer/{owner}
 GET /api/png/developer/{owner}
+GET /api/data/chart/{owner}/{repo}
+GET /api/data/developer/{owner}
 ```
 
 `/api/chart/{owner}/{repo}` always answers with a self-contained `image/svg+xml` document, including input and upstream errors, so failures stay visible instead of becoming a broken image in a GitHub README. Successful charts are cached for 30 minutes, error charts for one minute. During an upstream outage the latest successful chart may be served for up to 24 hours with `X-Chart-Status: stale` and `X-Cache: STALE`; otherwise `X-Chart-Status` is `ok` or `error`.
@@ -84,6 +86,30 @@ Colours are CSS custom properties in an inline `<style>` element, so the SVG nee
 | `updated` | `true`, `false`; show the upstream update time                                                     | `true`                              |
 | `lang`    | `en`, `zh`, `auto`                                                                                 | `auto`                              |
 
+### Structured JSON data API
+
+`/api/data/chart/{owner}/{repo}` and `/api/data/developer/{owner}` expose the full structured JSON datasets behind the package charts and developer profile cards for third-party dashboards, bots, widgets and custom visualisations.
+
+Unlike the image routes, JSON data endpoints return standard REST HTTP status codes (`200`, `400`, `404`, `405`, `502`, `503`) with a structured bilingual error body (`{ schema, error: { code, status, message, hint, localized: { en, zh }, params? } }`), support `HEAD` and `OPTIONS` CORS preflight, and share the same 30-minute edge cache and 24-hour upstream-outage stale fallback (`X-Chart-Status: stale`, `X-Cache: STALE`).
+
+**`GET /api/data/chart/{owner}/{repo}`** returns canonical package metadata (including bilingual `displayNames` and `descriptions` from the official SiYuan bazaar catalog when available), current snapshot metrics with 24h deltas and five-star rating distribution, computed range analytics (`start`, `end`, `delta`, `deltaPercent`, `min`, `max`, `averagePerDay`, `spanDays`), `sparklines`, `links`, and the full `series` (Unix millisecond timestamps, ISO-8601 UTC strings, `synthetic` carry-forward flag, metrics, and per-point `ratingDistribution`).
+
+| Parameter      | Values                                                           | Default                    |
+| -------------- | ---------------------------------------------------------------- | -------------------------- |
+| `metrics`      | Comma-separated `downloads`, `rating`, `ratings`                 | `downloads,rating,ratings` |
+| `range`        | `30d`, `90d`, `1y`, `all`                                        | `all`                      |
+| `start`, `end` | UTC dates, `YYYY-MM-DD`; pass either or both, instead of `range` | —                          |
+| `lang`         | `en`, `zh`, `auto` (controls top-level error text language)      | `auto`                     |
+
+**`GET /api/data/developer/{owner}`** returns canonical GitHub developer identity, all bazaar author aliases, aggregated `summary` KPIs (downloads, 24h deltas, weighted rating with aggregated five-star distribution, `topPackage`), per-category `categories` breakdowns (`counts`, `allCounts`, `breakdown` with shares and ratings), and the full detailed `packages` list (with bilingual `displayNames`/`descriptions`, `sparklines`, `rating.distribution`, `downloadShare` and per-package `links`).
+
+| Parameter | Values                                                               | Default        |
+| --------- | -------------------------------------------------------------------- | -------------- |
+| `type`    | Comma-separated `plugins`, `themes`, `widgets`, `icons`, `templates` | All categories |
+| `sort`    | `downloads`, `rating`, `ratings`, `delta24h`, `updated`, `name`      | `downloads`    |
+| `limit`   | Integer from 1 to 100 (caps `packages`; `summary` covers all)        | All packages   |
+| `lang`    | `en`, `zh`, `auto` (controls top-level error text language)          | `auto`         |
+
 ### Examples
 
 ```text
@@ -94,13 +120,15 @@ Colours are CSS custom properties in an inline `<style>` element, so the SVG nee
 /api/developer/OWNER?layout=full&limit=5
 /api/developer/OWNER?layout=compact&theme=dark&type=plugins
 /api/png/developer/OWNER?theme=light&lang=zh
+/api/data/chart/OWNER/REPO?range=90d
+/api/data/developer/OWNER?sort=downloads
 ```
 
 The SVG is intentionally static: no scripts, external resources, cookies or runtime browser dependencies, so GitHub's image proxy can cache and render it safely.
 
 ## API description
 
-[`GET /openapi.yaml`](https://siyuan-bazaar-stats-graph.sr1.cc.cd/openapi.yaml) serves the OpenAPI 3.1 description of both chart endpoints: parameters and their defaults, the status and cache headers, error semantics and examples. Use it to generate clients or feed tooling; the README only summarises what it documents.
+[`GET /openapi.yaml`](https://siyuan-bazaar-stats-graph.sr1.cc.cd/openapi.yaml) serves the OpenAPI 3.1 description of all chart, developer card and structured JSON data endpoints: parameters and defaults, JSON response schemas, status and cache headers, error semantics and examples. Use it to generate clients or feed tooling; the README only summarises what it documents.
 
 The [API reference](https://siyuan-bazaar-stats-graph.sr1.cc.cd/docs) renders that same document with Swagger UI, so every parameter can be filled in and the endpoints called from the browser. Both the reference and its Swagger UI assets are served by this Worker; nothing is loaded from a third party.
 

@@ -1,6 +1,16 @@
 /** Upstream contract: mirror fallback, snapshot replay and error mapping. */
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ChartError, loadAvatar, loadDeveloper, loadLocalizedNames, loadPackage, loadPackageIcons } from '../src/data'
+import {
+  ChartError,
+  loadAvatar,
+  loadDeveloper,
+  loadDeveloperData,
+  loadLocalizedMeta,
+  loadLocalizedNames,
+  loadPackage,
+  loadPackageData,
+  loadPackageIcons,
+} from '../src/data'
 import { localizeError } from '../src/i18n'
 
 const summary = { packages: [{ name: 'sample', repo: 'owner/repo' }] }
@@ -340,5 +350,111 @@ describe('developer data', () => {
     expect(icons.has('down-pkg')).toBe(false)
     expect(icons.has('evil-pkg')).toBe(false)
     expect(icons.has('no-icon-pkg')).toBe(false)
+  })
+
+  it('loads rich package data including five-star histograms, deltas, sparklines and summary metadata', async () => {
+    mockFetch({
+      'https://github.mytemos.com/siyuan-bazaar-stats/data/summary.json': () =>
+        Response.json({
+          schema: 1,
+          publishedAt: 1790294400,
+          updatedAt: 1790294500,
+          generation: 'gen-1',
+          packages: [
+            {
+              name: 'sample',
+              type: 'plugins',
+              repo: 'Owner/Repo',
+              author: 'Owner',
+              displayName: '示例插件',
+              description: '摘要描述',
+              iconURL: 'https://oss.b3logfile.com/package/Owner/Repo@abc/icon.png',
+              downloads: 42,
+              downloadDelta24h: 7,
+              rating: { average: 4.5, count: 2, distribution: [0, 0, 0, 1, 1] },
+              ratingCountDelta24h: 1,
+              sparklineDownloads: [20, 30, 42],
+              sparklineAverage: [4.0, 4.5],
+              updatedAt: 1790200000,
+            },
+          ],
+        }),
+      'https://github.mytemos.com/siyuan-bazaar-stats/data/packages/sample.json': () =>
+        Response.json({
+          schema: 1,
+          name: 'sample',
+          type: 'plugins',
+          repo: 'Owner/Repo',
+          author: 'Owner',
+          displayName: '示例插件',
+          description: '详情描述',
+          updatedAt: 1790210000,
+          current: { d: 42, x: [0, 0, 0, 1, 1] },
+          history: [
+            { t: 1787702400, d: 20 },
+            { t: 1790294400, d: 42, x: [0, 0, 0, 1, 1] },
+          ],
+        }),
+    })
+    const result = await loadPackageData('owner/repo')
+    expect(result).toMatchObject({
+      name: 'sample',
+      displayName: '示例插件',
+      description: '详情描述',
+      type: 'plugins',
+      repo: 'Owner/Repo',
+      author: 'Owner',
+      updatedAt: 1790210000 * 1000,
+      source: 'detail',
+      stale: false,
+      current: {
+        downloads: 42,
+        downloadDelta24h: 7,
+        rating: { average: 4.5, count: 2, distribution: [0, 0, 0, 1, 1] },
+        ratingCountDelta24h: 1,
+      },
+      sparklineDownloads: [20, 30, 42],
+      sparklineAverage: [4.0, 4.5],
+      summaryMeta: {
+        publishedAt: 1790294400 * 1000,
+        updatedAt: 1790294500 * 1000,
+        generation: 'gen-1',
+      },
+    })
+    expect(result.history).toEqual([
+      { t: 1787702400 * 1000, d: 20 },
+      { t: 1790294400 * 1000, d: 42, a: 4.5, c: 2, x: [0, 0, 0, 1, 1] },
+    ])
+  })
+
+  it('loads rich developer data with unfiltered category totals and localized descriptions', async () => {
+    mockFetch({
+      'https://github.mytemos.com/siyuan-bazaar-stats/data/summary.json': () => Response.json(richSummary),
+      'https://siyuan-sync.b3logfile.com/apis/siyuan/version?ver=3.8.0': () => Response.json({ bazaar: '07c5b6eb31bbda2ce289aba01ac38aebc77aa73f' }),
+      'https://oss.b3logfile.com/bazaar@07c5b6eb31bbda2ce289aba01ac38aebc77aa73f/stage/plugins.json': () =>
+        Response.json({
+          repos: [
+            {
+              package: {
+                name: 'alpha-plugin',
+                displayName: { default: 'Alpha Plugin', 'zh-CN': 'Alpha 插件' },
+                description: { default: 'Alpha description', zh_CN: 'Alpha 描述' },
+              },
+            },
+          ],
+        }),
+    })
+    const data = await loadDeveloperData('devuser', ['plugins'])
+    expect(data.owner).toBe('DevUser')
+    expect(data.totalPackageCount).toBe(3)
+    expect(data.allTypeCounts).toEqual({ plugins: 1, themes: 1, widgets: 0, icons: 0, templates: 0 })
+    expect(data.packages).toHaveLength(1)
+    expect(data.packages[0]?.rating?.distribution).toEqual([0, 0, 0, 0, 2])
+
+    const meta = await loadLocalizedMeta(data.packages)
+    expect(meta.get('alpha-plugin')).toEqual({
+      displayNames: { en: 'Alpha Plugin', zh: 'Alpha 插件' },
+      descriptions: { en: 'Alpha description', zh: 'Alpha 描述' },
+    })
   })
 })

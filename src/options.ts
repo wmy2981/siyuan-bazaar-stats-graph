@@ -20,6 +20,9 @@ export const packageTypes: readonly PackageType[] = ['plugins', 'themes', 'widge
 export const developerLayouts: readonly DeveloperLayout[] = ['full', 'compact']
 /** Optional sections accepted by the developer card `hide` parameter. */
 export const developerHideSections: readonly DeveloperHideSection[] = ['avatar', 'rating', 'delta', 'types', 'packages']
+/** Sort orders accepted by the developer structured data endpoint `sort` parameter. */
+export const developerSorts = ['downloads', 'rating', 'ratings', 'delta24h', 'updated', 'name'] as const
+export type DeveloperSort = (typeof developerSorts)[number]
 
 /**
  * Query parameters the chart endpoints accept. Anything else is an error, so this
@@ -32,6 +35,39 @@ export const queryParameters = ['metrics', 'theme', 'lang', 'width', 'height', '
  * rejected; src/openapi.yaml mirrors this list.
  */
 export const developerQueryParameters = ['layout', 'type', 'limit', 'hide', 'name', 'icons', 'theme', 'lang', 'width', 'height', 'title', 'updated'] as const
+
+/**
+ * Query parameters the chart structured data endpoint accepts. Anything else is
+ * rejected; src/openapi.yaml mirrors this list.
+ */
+export const chartDataQueryParameters = ['metrics', 'range', 'start', 'end', 'lang'] as const
+
+/**
+ * Query parameters the developer structured data endpoint accepts. Anything else
+ * is rejected; src/openapi.yaml mirrors this list.
+ */
+export const developerDataQueryParameters = ['type', 'sort', 'limit', 'lang'] as const
+
+/** Normalised options for GET /api/data/chart/{owner}/{repo}. */
+export interface ChartDataOptions {
+  owner: string
+  repo: string
+  fullRepo: string
+  metrics: Metric[]
+  range: '30d' | '90d' | '1y' | 'all' | 'custom'
+  start?: number
+  end?: number
+  lang: ChartLanguage
+}
+
+/** Normalised options for GET /api/data/developer/{owner}. */
+export interface DeveloperDataOptions {
+  owner: string
+  types?: PackageType[]
+  sort: DeveloperSort
+  limit?: number
+  lang: ChartLanguage
+}
 
 /**
  * `png` marks the raster route, which cannot follow the reader: there the theme
@@ -128,6 +164,121 @@ export function sliceHistory<T extends { t: number }>(history: T[], start?: numb
     if (baseline) filtered.unshift({ ...baseline, t: start })
   }
   return filtered
+}
+
+/**
+ * Variant of sliceHistory() that tags whether the leading boundary point was
+ * carried forward synthetically, so structured JSON callers can distinguish
+ * direct observations from window-start baselines.
+ */
+export function sliceHistoryWithBaseline<T extends { t: number }>(
+  history: T[],
+  start?: number,
+  end?: number,
+): { points: (T & { synthetic: boolean })[]; hasBoundaryBaseline: boolean } {
+  const filtered = history.filter((p) => (start === undefined || p.t >= start) && (end === undefined || p.t <= end)).map((p) => ({ ...p, synthetic: false }))
+  let hasBoundaryBaseline = false
+  if (start !== undefined && filtered.length && filtered[0]!.t > start) {
+    const baseline = history.findLast((p) => p.t < start)
+    if (baseline) {
+      filtered.unshift({ ...baseline, t: start, synthetic: true })
+      hasBoundaryBaseline = true
+    }
+  }
+  return { points: filtered, hasBoundaryBaseline }
+}
+
+/**
+ * Query-string parsing for GET /api/data/chart/{owner}/{repo}.
+ *
+ * Unlike the chart image routes, this endpoint defaults to all three metrics
+ * (`downloads,rating,ratings`) so callers receive the complete dataset out of
+ * the box, and accepts only data-shaping parameters.
+ */
+export function parseChartDataOptions(url: URL): ChartDataOptions {
+  const allowed = new Set<string>(chartDataQueryParameters)
+  for (const name of url.searchParams.keys()) if (!allowed.has(name)) throw new ChartError('unknownChartDataParameter', { name })
+  const one = (name: string) => {
+    const values = url.searchParams.getAll(name)
+    if (values.length > 1) throw new ChartError('repeatedParameter', { name })
+    return values[0]
+  }
+  const metricParam = one('metrics') || 'downloads,rating,ratings'
+  const selected = [...new Set(metricParam.split(',').map((v) => v.trim()))]
+  if (!selected.length || selected.some((v) => !metrics.includes(v as Metric))) throw new ChartError('unknownMetric')
+  const lang = one('lang') || 'auto'
+  if (lang !== 'en' && lang !== 'zh' && lang !== 'auto') throw new ChartError('unknownLanguage')
+  const range = one('range') || 'all'
+  if (!(range in ranges)) throw new ChartError('unknownRange')
+  const parseDate = (name: string, end = false) => {
+    const raw = one(name)
+    if (!raw) return undefined
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw)
+    const time = match ? Date.UTC(+match[1]!, +match[2]! - 1, +match[3]!) : NaN
+    if (!match || !Number.isFinite(time) || new Date(time).toISOString().slice(0, 10) !== raw) throw new ChartError('invalidDateParameter', { name })
+    return Math.floor(time / 1000) + (end ? 86399 : 0)
+  }
+  const start = parseDate('start')
+  const end = parseDate('end', true)
+  if ((start !== undefined || end !== undefined) && range !== 'all') throw new ChartError('conflictingDateFilters')
+  if (start !== undefined && end !== undefined && start > end) throw new ChartError('reversedDateRange')
+  const days = ranges[range]
+  const rangeEnd = end ?? Math.floor(Date.now() / 1000)
+  const segments = url.pathname.split('/').filter(Boolean)
+  const owner = segments.at(-2) ?? ''
+  const repo = segments.at(-1) ?? ''
+  return {
+    owner,
+    repo,
+    fullRepo: `${owner}/${repo}`,
+    metrics: selected as Metric[],
+    range: start !== undefined || end !== undefined ? 'custom' : (range as '30d' | '90d' | '1y' | 'all'),
+    start: start ?? (days ? rangeEnd - days * 86400 : undefined),
+    end,
+    lang: lang as ChartLanguage,
+  }
+}
+
+/**
+ * Query-string parsing for GET /api/data/developer/{owner}.
+ *
+ * Returns all matching packages by default (`limit` omitted) and lets callers
+ * filter by category, choose a sort order, or cap the returned package list.
+ */
+export function parseDeveloperDataOptions(url: URL): DeveloperDataOptions {
+  const allowed = new Set<string>(developerDataQueryParameters)
+  for (const name of url.searchParams.keys()) if (!allowed.has(name)) throw new ChartError('unknownDeveloperDataParameter', { name })
+  const one = (name: string) => {
+    const values = url.searchParams.getAll(name)
+    if (values.length > 1) throw new ChartError('repeatedParameter', { name })
+    return values[0]
+  }
+  const typeParam = one('type')
+  let types: PackageType[] | undefined
+  if (typeParam !== undefined && typeParam !== '') {
+    const selected = [...new Set(typeParam.split(',').map((v) => v.trim()))]
+    if (!selected.length || selected.some((v) => !packageTypes.includes(v as PackageType))) throw new ChartError('unknownType')
+    types = packageTypes.filter((value) => selected.includes(value))
+  }
+  const sort = one('sort') || 'downloads'
+  if (!developerSorts.includes(sort as DeveloperSort)) throw new ChartError('unknownSort')
+  const lang = one('lang') || 'auto'
+  if (lang !== 'en' && lang !== 'zh' && lang !== 'auto') throw new ChartError('unknownLanguage')
+  const rawLimit = one('limit')
+  let limit: number | undefined
+  if (rawLimit !== undefined && rawLimit !== '') {
+    if (!/^\d+$/.test(rawLimit)) throw new ChartError('wholeNumberParameter', { name: 'limit', min: 1, max: 100 })
+    const value = Number(rawLimit)
+    if (value < 1 || value > 100) throw new ChartError('outOfRangeParameter', { name: 'limit', min: 1, max: 100 })
+    limit = value
+  }
+  return {
+    owner: url.pathname.split('/').filter(Boolean).at(-1) ?? '',
+    types,
+    sort: sort as DeveloperSort,
+    limit,
+    lang: lang as ChartLanguage,
+  }
 }
 
 /**

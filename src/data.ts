@@ -93,11 +93,14 @@ interface SummaryPackage {
   repo?: string
   author?: string
   displayName?: string
+  description?: string
   iconURL?: string
   downloads?: number
   rating?: SummaryRating
   downloadDelta24h?: number
   ratingCountDelta24h?: number
+  sparklineDownloads?: number[]
+  sparklineAverage?: number[]
   updatedAt?: number
 }
 
@@ -105,16 +108,109 @@ interface Summary {
   schema?: number
   updatedAt?: number
   publishedAt?: number
+  generation?: string
   packages?: SummaryPackage[]
 }
 interface PackageDetail {
   schema?: number
   name: string
+  type?: string
   repo: string
+  author?: string
   displayName?: string
+  description?: string
+  iconURL?: string
+  updatedAt?: number
   current: Stats
   /** Detail rows also carry the histogram, which rating() prefers over a and c. */
   history: (Stats & { t: number })[]
+}
+
+/** Five-star rating histogram: index 0 = 1 star ... index 4 = 5 stars. */
+export type RatingDistribution = [number, number, number, number, number]
+
+/** Normalised rating aggregate, preserving the five-star histogram when present. */
+export interface RatingSnapshot {
+  average: number
+  count: number
+  distribution?: RatingDistribution
+}
+
+/** Rich observation point used by the structured data API, preserving `x`. */
+export interface RichHistoryPoint {
+  t: number
+  d: number
+  a?: number
+  c?: number
+  x?: RatingDistribution
+}
+
+/** Upstream summary timing and generation metadata (timestamps in Unix ms). */
+export interface SummaryMeta {
+  publishedAt?: number
+  updatedAt?: number
+  generation?: string
+}
+
+/** Bilingual metadata resolved from the official SiYuan bazaar stage catalog. */
+export interface LocalizedMeta {
+  displayNames: { en?: string; zh?: string }
+  descriptions: { en?: string; zh?: string }
+}
+
+/** Complete package metadata and history handed to the structured data builder. */
+export interface PackageData {
+  name: string
+  displayName: string
+  description?: string
+  type?: PackageType
+  repo: string
+  author?: string
+  iconURL?: string
+  updatedAt?: number
+  current: {
+    downloads?: number
+    rating?: RatingSnapshot
+    downloadDelta24h?: number
+    ratingCountDelta24h?: number
+  }
+  sparklineDownloads?: number[]
+  sparklineAverage?: number[]
+  history: RichHistoryPoint[]
+  source: 'detail' | 'snapshots'
+  stale: boolean
+  upstreamSchema: number
+  summaryMeta: SummaryMeta
+}
+
+/** Rich per-package summary record handed to the developer structured data builder. */
+export interface RichDeveloperPackage {
+  name: string
+  displayName: string
+  description?: string
+  iconURL?: string
+  type?: PackageType
+  repo: string
+  author?: string
+  updatedAt?: number
+  downloads: number
+  downloadDelta24h?: number
+  rating?: RatingSnapshot
+  ratingCountDelta24h?: number
+  sparklineDownloads?: number[]
+  sparklineAverage?: number[]
+}
+
+/** Complete developer dataset handed to the structured data builder. */
+export interface DeveloperData {
+  owner: string
+  author?: string
+  authors: string[]
+  totalPackageCount: number
+  allTypeCounts: Record<PackageType, number>
+  packages: RichDeveloperPackage[]
+  upstreamSchema: number
+  summaryMeta: SummaryMeta
 }
 
 /**
@@ -276,14 +372,15 @@ async function resolvePackage(repo: string): Promise<string> {
   throw new ChartError('packageNotFound', { repo })
 }
 
-/** Resolve one summary rating entry into exact weighted sum and count. */
-function summaryRating(entry?: SummaryRating): { sum: number; count: number; average: number } | undefined {
+/** Resolve one summary rating entry into exact weighted sum, count and optional histogram. */
+function summaryRating(entry?: SummaryRating): { sum: number; count: number; average: number; distribution?: RatingDistribution } | undefined {
   if (!entry || typeof entry !== 'object') return undefined
-  if (entry.distribution?.length === 5 && entry.distribution.every((n) => Number.isFinite(n) && n >= 0)) {
-    const count = entry.distribution.reduce((a, b) => a + b, 0)
+  const dist = extractDistribution(entry.distribution)
+  if (dist) {
+    const count = dist.reduce((a, b) => a + b, 0)
     if (count > 0) {
-      const sum = entry.distribution.reduce((acc, n, i) => acc + n * (i + 1), 0)
-      return { sum, count, average: sum / count }
+      const sum = dist.reduce((acc, n, i) => acc + n * (i + 1), 0)
+      return { sum, count, average: sum / count, distribution: dist }
     }
     return undefined
   }
@@ -291,6 +388,125 @@ function summaryRating(entry?: SummaryRating): { sum: number; count: number; ave
     return { sum: entry.average! * entry.count!, count: entry.count!, average: entry.average! }
   }
   return undefined
+}
+
+/** Validate a five-star rating distribution array. */
+function extractDistribution(raw: unknown): RatingDistribution | undefined {
+  if (!Array.isArray(raw) || raw.length !== 5) return undefined
+  if (!raw.every((n) => typeof n === 'number' && Number.isFinite(n) && n >= 0)) return undefined
+  return [raw[0]!, raw[1]!, raw[2]!, raw[3]!, raw[4]!]
+}
+
+/** Validate a sparkline array of finite numbers. */
+function extractNumberArray(raw: unknown): number[] | undefined {
+  if (!Array.isArray(raw) || !raw.length) return undefined
+  if (!raw.every((n) => typeof n === 'number' && Number.isFinite(n))) return undefined
+  return [...raw]
+}
+
+/** Normalise an optional package type string against the frozen category set. */
+function normalizePackageType(raw: unknown): PackageType | undefined {
+  return typeof raw === 'string' && PACKAGE_TYPES.has(raw) ? (raw as PackageType) : undefined
+}
+
+/** Trim a non-empty string field, returning undefined when absent or blank. */
+function nonEmptyString(raw: unknown): string | undefined {
+  return typeof raw === 'string' && raw.trim() ? raw.trim() : undefined
+}
+
+/** Convert a positive upstream Unix-second timestamp to Unix milliseconds. */
+function unixSecondsToMs(raw: unknown): number | undefined {
+  return typeof raw === 'number' && Number.isFinite(raw) && raw > 0 ? raw * 1000 : undefined
+}
+
+/** Extract summary-level publication metadata with timestamps converted to Unix ms. */
+function extractSummaryMeta(summary: Summary): SummaryMeta {
+  return {
+    publishedAt: unixSecondsToMs(summary.publishedAt),
+    updatedAt: unixSecondsToMs(summary.updatedAt),
+    generation: nonEmptyString(summary.generation),
+  }
+}
+
+/**
+ * Load all detailed package metadata owned by a GitHub account for the
+ * structured developer data API.
+ */
+export async function loadDeveloperData(owner: string, types?: PackageType[]): Promise<DeveloperData> {
+  const wanted = owner.toLowerCase()
+  const summary = await loadSummary()
+  const owned: { item: SummaryPackage; owner: string; repo: string }[] = []
+  for (const item of summary.packages ?? []) {
+    const parts = repoParts(item.repo)
+    if (parts && parts[0].toLowerCase() === wanted) {
+      owned.push({ item, owner: parts[0], repo: `${parts[0]}/${parts[1]}` })
+    }
+  }
+  if (!owned.length) throw new ChartError('developerNotFound', { owner })
+  const canonicalOwner = owned[0]!.owner
+
+  const allTypeCounts: Record<PackageType, number> = {
+    plugins: 0,
+    themes: 0,
+    widgets: 0,
+    icons: 0,
+    templates: 0,
+  }
+  for (const { item } of owned) {
+    const pkgType = normalizePackageType(item.type)
+    if (pkgType) allTypeCounts[pkgType]++
+  }
+
+  const typeSet = types?.length ? new Set<PackageType>(types) : undefined
+  const matched = typeSet
+    ? owned.filter(({ item }) => {
+        const pkgType = normalizePackageType(item.type)
+        return pkgType !== undefined && typeSet.has(pkgType)
+      })
+    : owned
+  if (!matched.length) throw new ChartError('noPackagesInType', { owner: canonicalOwner })
+
+  const authorCounts = new Map<string, number>()
+  const packages: RichDeveloperPackage[] = []
+
+  for (const { item, repo } of matched) {
+    const downloads = Number.isFinite(item.downloads) && item.downloads! >= 0 ? item.downloads! : 0
+    const dlDelta = Number.isFinite(item.downloadDelta24h) ? item.downloadDelta24h : undefined
+    const rDelta = Number.isFinite(item.ratingCountDelta24h) ? item.ratingCountDelta24h : undefined
+    const rated = summaryRating(item.rating)
+    const pkgType = normalizePackageType(item.type)
+    const author = nonEmptyString(item.author)
+    if (author) authorCounts.set(author, (authorCounts.get(author) ?? 0) + 1)
+
+    packages.push({
+      name: item.name,
+      displayName: nonEmptyString(item.displayName) || item.name,
+      description: nonEmptyString(item.description),
+      iconURL: nonEmptyString(item.iconURL),
+      type: pkgType,
+      repo,
+      author,
+      updatedAt: unixSecondsToMs(item.updatedAt),
+      downloads,
+      downloadDelta24h: dlDelta,
+      rating: rated ? { average: rated.average, count: rated.count, ...(rated.distribution ? { distribution: rated.distribution } : {}) } : undefined,
+      ratingCountDelta24h: rDelta,
+      sparklineDownloads: extractNumberArray(item.sparklineDownloads),
+      sparklineAverage: extractNumberArray(item.sparklineAverage),
+    })
+  }
+
+  const authors = [...authorCounts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([name]) => name)
+  return {
+    owner: canonicalOwner,
+    author: authors[0],
+    authors,
+    totalPackageCount: owned.length,
+    allTypeCounts,
+    packages,
+    upstreamSchema: DATA_SCHEMA,
+    summaryMeta: extractSummaryMeta(summary),
+  }
 }
 
 /**
@@ -558,22 +774,34 @@ interface BazaarStageFile {
     package?: {
       name?: string
       displayName?: string | Record<string, unknown>
+      description?: string | Record<string, unknown>
     }
   }[]
 }
 
+/** Extract English and Chinese values from a string or locale map in a bazaar manifest. */
+function extractLocalizedText(raw: unknown): { en?: string; zh?: string } | undefined {
+  if (typeof raw === 'string' && raw.trim()) {
+    const clean = unescapeHtmlEntities(raw.trim())
+    return { en: clean, zh: clean }
+  }
+  if (raw && typeof raw === 'object') {
+    const map = raw as Record<string, unknown>
+    const en = pickLocale(map, ['en_US', 'en-US', 'en', 'default'])
+    const zh = pickLocale(map, ['zh_CN', 'zh-CN', 'zh_Hans', 'zh-Hans', 'zh', 'default'])
+    if (en || zh) return { en, zh }
+  }
+  return undefined
+}
+
 /**
- * Resolve English and Chinese display names for a set of bazaar packages from
- * the official SiYuan bazaar stage catalogs.
- *
- * `summary.json` flattens `displayName` to a single Chinese-first string, so
- * this best-effort lookup recovers per-language names (`en_US`/`en`/`default`
- * for English and `zh_CN`/`zh-CN`/`zh_Hans`/`default` for Chinese). When the
- * official catalog is unavailable, English falls back to the ASCII package slug
- * whenever the summary display name contains CJK characters.
+ * Resolve English and Chinese display names and descriptions for a set of
+ * bazaar packages from the official SiYuan bazaar stage catalogs.
  */
-export async function loadLocalizedNames(packages: readonly DeveloperPackage[]): Promise<Map<string, { en?: string; zh?: string }>> {
-  const result = new Map<string, { en?: string; zh?: string }>()
+export async function loadLocalizedMeta(
+  packages: readonly { name: string; displayName: string; description?: string; type?: PackageType }[],
+): Promise<Map<string, LocalizedMeta>> {
+  const result = new Map<string, LocalizedMeta>()
   if (!packages.length) return result
   const wantedNames = new Set(packages.map((pkg) => pkg.name))
   const typesToFetch = [...new Set(packages.map((pkg) => pkg.type).filter((type): type is PackageType => Boolean(type)))]
@@ -589,15 +817,13 @@ export async function loadLocalizedNames(packages: readonly DeveloperPackage[]):
         for (const repo of stage?.repos ?? []) {
           const pkg = repo.package
           if (!pkg?.name || !wantedNames.has(pkg.name)) continue
-          const raw = pkg.displayName
-          if (typeof raw === 'string' && raw.trim()) {
-            const clean = unescapeHtmlEntities(raw.trim())
-            result.set(pkg.name, { en: clean, zh: clean })
-          } else if (raw && typeof raw === 'object') {
-            const map = raw as Record<string, unknown>
-            const en = pickLocale(map, ['en_US', 'en-US', 'en', 'default'])
-            const zh = pickLocale(map, ['zh_CN', 'zh-CN', 'zh_Hans', 'zh-Hans', 'zh', 'default'])
-            if (en || zh) result.set(pkg.name, { en, zh })
+          const displayNames = extractLocalizedText(pkg.displayName)
+          const descriptions = extractLocalizedText(pkg.description)
+          if (displayNames || descriptions) {
+            result.set(pkg.name, {
+              displayNames: displayNames ?? {},
+              descriptions: descriptions ?? {},
+            })
           }
         }
       }
@@ -607,10 +833,35 @@ export async function loadLocalizedNames(packages: readonly DeveloperPackage[]):
   for (const pkg of packages) {
     const existing = result.get(pkg.name)
     const fallbackEn = CJK_CHARS.test(pkg.displayName) ? pkg.name : pkg.displayName
-    const en = existing?.en ?? fallbackEn
-    const zh = existing?.zh ?? pkg.displayName
-    result.set(pkg.name, { en, zh })
+    const descEnFallback = pkg.description && !CJK_CHARS.test(pkg.description) ? pkg.description : undefined
+    result.set(pkg.name, {
+      displayNames: {
+        en: existing?.displayNames.en ?? fallbackEn,
+        zh: existing?.displayNames.zh ?? pkg.displayName,
+      },
+      descriptions: {
+        en: existing?.descriptions.en ?? descEnFallback,
+        zh: existing?.descriptions.zh ?? pkg.description,
+      },
+    })
   }
+  return result
+}
+
+/**
+ * Resolve English and Chinese display names for a set of bazaar packages from
+ * the official SiYuan bazaar stage catalogs.
+ *
+ * `summary.json` flattens `displayName` to a single Chinese-first string, so
+ * this best-effort lookup recovers per-language names (`en_US`/`en`/`default`
+ * for English and `zh_CN`/`zh-CN`/`zh_Hans`/`default` for Chinese). When the
+ * official catalog is unavailable, English falls back to the ASCII package slug
+ * whenever the summary display name contains CJK characters.
+ */
+export async function loadLocalizedNames(packages: readonly DeveloperPackage[]): Promise<Map<string, { en?: string; zh?: string }>> {
+  const meta = await loadLocalizedMeta(packages)
+  const result = new Map<string, { en?: string; zh?: string }>()
+  for (const [name, value] of meta) result.set(name, value.displayNames)
   return result
 }
 
@@ -646,10 +897,122 @@ function rating(stats: Stats): Pick<ChartPoint, 'a' | 'c'> {
   return { ...(Number.isFinite(stats.a) ? { a: stats.a } : {}), ...(Number.isFinite(stats.c) ? { c: stats.c } : {}) }
 }
 
+/** Build one rich history point preserving the five-star histogram when present. */
+function richRating(stats: Stats): RatingSnapshot | undefined {
+  const dist = extractDistribution(stats.x)
+  if (dist) {
+    const count = dist.reduce((a, b) => a + b, 0)
+    return count > 0 ? { average: dist.reduce((sum, n, i) => sum + n * (i + 1), 0) / count, count, distribution: dist } : undefined
+  }
+  if (Number.isFinite(stats.a) && Number.isFinite(stats.c) && stats.c! > 0) {
+    return { average: stats.a!, count: stats.c! }
+  }
+  return undefined
+}
+
+function richPoint(t: number, stats: Stats): RichHistoryPoint | undefined {
+  if (!Number.isFinite(t) || !Number.isFinite(stats.d) || (stats.d ?? -1) < 0) return undefined
+  const dist = extractDistribution(stats.x)
+  const rated = rating(stats)
+  return {
+    t: t * 1000,
+    d: stats.d!,
+    ...(rated.a !== undefined ? { a: rated.a } : {}),
+    ...(rated.c !== undefined ? { c: rated.c } : {}),
+    ...(dist && rated.c ? { x: dist } : {}),
+  }
+}
+
 /** Build one chart point, dropping records without a valid download count. */
 function point(t: number, stats: Stats): ChartPoint | undefined {
   if (!Number.isFinite(t) || !Number.isFinite(stats.d) || (stats.d ?? -1) < 0) return undefined
   return { t: t * 1000, d: stats.d, ...rating(stats) }
+}
+
+/**
+ * Load complete package metadata and history (including five-star histograms,
+ * 24h deltas and sparklines) for the structured chart data API.
+ */
+export async function loadPackageData(repo: string): Promise<PackageData> {
+  const wanted = repo.toLowerCase()
+  const summary = await loadSummary()
+  const summaryPkg = summary.packages?.find((item) => repoNames(item.repo).includes(wanted))
+  let name = summaryPkg?.name
+  if (!name) {
+    try {
+      const index = await json<Record<string, unknown>>(INDEX_URL)
+      name = findInIndex(index, wanted)
+    } catch {
+      // Preserve the actionable not-found response if the secondary index is unavailable.
+    }
+  }
+  if (!name) throw new ChartError('packageNotFound', { repo })
+
+  const detail = await loadDetail(name)
+  let history: RichHistoryPoint[] = []
+  let source: 'detail' | 'snapshots' = 'detail'
+  let stale = false
+  let usableDetail: PackageDetail | undefined
+  if (detail) {
+    assertSchema(detail)
+    if (detail.name === name && Array.isArray(detail.history)) {
+      const parsed = detail.history.map((p) => richPoint(p.t, p)).filter((p): p is RichHistoryPoint => !!p)
+      if (parsed.length) {
+        history = parsed
+        usableDetail = detail
+      }
+    }
+  }
+  if (!usableDetail) {
+    history = await loadSnapshotsRich(name)
+    source = 'snapshots'
+    stale = true
+  }
+
+  const canonicalParts = repoParts(usableDetail?.repo) ?? repoParts(summaryPkg?.repo) ?? repoParts(repo)
+  const canonicalRepo = canonicalParts ? `${canonicalParts[0]}/${canonicalParts[1]}` : repo
+  const lastPoint = history.at(-1)
+  const detailRating = usableDetail?.current ? richRating(usableDetail.current) : undefined
+  const summaryRated = summaryRating(summaryPkg?.rating)
+  const lastPointRating =
+    lastPoint && lastPoint.a !== undefined && lastPoint.c !== undefined && lastPoint.c > 0
+      ? { average: lastPoint.a, count: lastPoint.c, ...(lastPoint.x ? { distribution: lastPoint.x } : {}) }
+      : undefined
+  const currentDownloads =
+    usableDetail?.current && Number.isFinite(usableDetail.current.d) && usableDetail.current.d! >= 0
+      ? usableDetail.current.d!
+      : Number.isFinite(summaryPkg?.downloads) && summaryPkg!.downloads! >= 0
+        ? summaryPkg!.downloads!
+        : lastPoint?.d
+
+  return {
+    name,
+    displayName: nonEmptyString(usableDetail?.displayName) || nonEmptyString(summaryPkg?.displayName) || name,
+    description: nonEmptyString(usableDetail?.description) ?? nonEmptyString(summaryPkg?.description),
+    type: normalizePackageType(usableDetail?.type) ?? normalizePackageType(summaryPkg?.type),
+    repo: canonicalRepo,
+    author: nonEmptyString(usableDetail?.author) ?? nonEmptyString(summaryPkg?.author),
+    iconURL: nonEmptyString(usableDetail?.iconURL) ?? nonEmptyString(summaryPkg?.iconURL),
+    updatedAt: unixSecondsToMs(usableDetail?.updatedAt) ?? unixSecondsToMs(summaryPkg?.updatedAt),
+    current: {
+      downloads: currentDownloads,
+      rating:
+        detailRating ??
+        (summaryRated
+          ? { average: summaryRated.average, count: summaryRated.count, ...(summaryRated.distribution ? { distribution: summaryRated.distribution } : {}) }
+          : undefined) ??
+        lastPointRating,
+      downloadDelta24h: Number.isFinite(summaryPkg?.downloadDelta24h) ? summaryPkg!.downloadDelta24h : undefined,
+      ratingCountDelta24h: Number.isFinite(summaryPkg?.ratingCountDelta24h) ? summaryPkg!.ratingCountDelta24h : undefined,
+    },
+    sparklineDownloads: extractNumberArray(summaryPkg?.sparklineDownloads),
+    sparklineAverage: extractNumberArray(summaryPkg?.sparklineAverage),
+    history,
+    source,
+    stale,
+    upstreamSchema: DATA_SCHEMA,
+    summaryMeta: extractSummaryMeta(summary),
+  }
 }
 
 /**
@@ -692,13 +1055,10 @@ export async function loadPackage(repo: string): Promise<PackageHistory> {
 }
 
 /**
- * Replay monthly snapshots as a sparse change log.
- *
- * Each line is one collection run and only changed fields are present, so a
- * `full` record resets the carried ratings. Missing ratings keep the last known
- * value, and the months are fetched in parallel.
+ * Replay monthly snapshots as a sparse change log, preserving five-star
+ * histograms for the structured data API.
  */
-async function loadSnapshots(name: string): Promise<ChartPoint[]> {
+async function loadSnapshotsRich(name: string): Promise<RichHistoryPoint[]> {
   const now = new Date()
   const months: string[] = []
   // Upstream history began in August 2026, so the first monthly file is 2026-08
@@ -722,8 +1082,8 @@ async function loadSnapshots(name: string): Promise<ChartPoint[]> {
       return text
     }),
   )
-  const history: ChartPoint[] = []
-  let current: ChartPoint | undefined
+  const history: RichHistoryPoint[] = []
+  let current: RichHistoryPoint | undefined
   for (const text of result)
     for (const line of text.split('\n')) {
       if (!line.trim()) continue
@@ -739,7 +1099,10 @@ async function loadSnapshots(name: string): Promise<ChartPoint[]> {
       if (stats) {
         // Snapshots never carry `a` / `c`: upstream derives both from `x`, so only a
         // histogram is authoritative in a snapshot row and any `a` / `c` is invalid.
-        const next = point(snapshot.t, { d: stats.d ?? current?.d, ...(stats.x ? { x: stats.x } : { a: current?.a, c: current?.c }) })
+        const next = richPoint(snapshot.t, {
+          d: stats.d ?? current?.d,
+          ...(stats.x ? { x: stats.x } : current?.x ? { x: current.x } : { a: current?.a, c: current?.c }),
+        })
         if (next) {
           current = next
           history.push(next)
@@ -747,4 +1110,20 @@ async function loadSnapshots(name: string): Promise<ChartPoint[]> {
       }
     }
   return history
+}
+
+/**
+ * Replay monthly snapshots as a sparse change log.
+ *
+ * Each line is one collection run and only changed fields are present, so a
+ * `full` record resets the carried ratings. Missing ratings keep the last known
+ * value, and the months are fetched in parallel.
+ */
+async function loadSnapshots(name: string): Promise<ChartPoint[]> {
+  return (await loadSnapshotsRich(name)).map(({ t, d, a, c }) => ({
+    t,
+    d,
+    ...(a !== undefined ? { a } : {}),
+    ...(c !== undefined ? { c } : {}),
+  }))
 }

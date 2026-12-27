@@ -618,3 +618,183 @@ describe('localized SVG errors', () => {
     }
   })
 })
+
+describe('Structured JSON Data Worker', () => {
+  beforeEach(() => vi.mocked(caches.default.match).mockClear())
+
+  it('returns complete structured chart JSON with metadata, analytics, series and links', async () => {
+    const response = await worker.fetch(new Request('https://charts.test/api/data/chart/owner/repo'))
+    expect(response.status).toBe(200)
+    expect(response.headers.get('content-type')).toBe('application/json; charset=utf-8')
+    expect(response.headers.get('access-control-allow-origin')).toBe('*')
+    expect(response.headers.get('x-chart-status')).toBe('ok')
+    expect(response.headers.get('x-cache')).toBe('MISS')
+    expect(response.headers.get('cache-control')).toContain('s-maxage=1800')
+    expect(response.headers.get('x-fetched-at')).toBeTruthy()
+    const body = (await response.json()) as Record<string, unknown>
+    expect(body).toMatchObject({
+      schema: 1,
+      kind: 'chart',
+      meta: { source: 'detail', stale: false, upstreamSchema: 1 },
+      query: { owner: 'owner', repo: 'repo', metrics: ['downloads', 'rating', 'ratings'], range: 'all' },
+      package: { name: 'sample', type: 'plugins', repo: 'owner/repo', repoUrl: 'https://github.com/owner/repo' },
+      current: { downloads: 42, downloadDelta24h: 5, rating: { average: 4.5, count: 2, distribution: [0, 0, 0, 1, 1] }, ratingCountDelta24h: 1 },
+      summary: { totalPoints: 2, observedPoints: 2, hasBoundaryBaseline: false },
+    })
+    expect((body.series as unknown[]).length).toBe(2)
+  })
+
+  it('returns complete structured developer JSON with category breakdown and localized metadata', async () => {
+    const original = vi.mocked(fetch).getMockImplementation()!
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const url = String(input)
+      if (url.includes('/apis/siyuan/version')) return Response.json({ bazaar: '0123456789abcdef' })
+      if (url.endsWith('/bazaar@0123456789abcdef/stage/plugins.json')) {
+        return Response.json({
+          repos: [
+            {
+              package: {
+                name: 'sample',
+                displayName: { default: 'English Sample', 'zh-CN': '中文示例插件' },
+                description: { default: 'Sample English desc', 'zh-CN': '中文简介' },
+              },
+            },
+          ],
+        })
+      }
+      return original(input, init)
+    })
+    try {
+      const response = await worker.fetch(new Request('https://charts.test/api/data/developer/owner?sort=downloads'))
+      expect(response.status).toBe(200)
+      expect(response.headers.get('content-type')).toBe('application/json; charset=utf-8')
+      expect(response.headers.get('x-chart-status')).toBe('ok')
+      const body = (await response.json()) as {
+        schema: number
+        kind: string
+        developer: { owner: string; avatarUrl: string }
+        summary: { packageCount: number; totalDownloads: number; rating: { distribution: number[] } }
+        categories: { counts: Record<string, number>; breakdown: unknown[] }
+        packages: { displayNames: { en: string; zh: string }; descriptions: { en: string; zh: string } }[]
+      }
+      expect(body.schema).toBe(1)
+      expect(body.kind).toBe('developer')
+      expect(body.developer.owner).toBe('owner')
+      expect(body.developer.avatarUrl).toBe('https://github.com/owner.png?size=128')
+      expect(body.summary.packageCount).toBe(1)
+      expect(body.summary.totalDownloads).toBe(42)
+      expect(body.summary.rating.distribution).toEqual([0, 0, 0, 1, 1])
+      expect(body.categories.counts.plugins).toBe(1)
+      expect(body.categories.breakdown).toHaveLength(1)
+      expect(body.packages[0]?.displayNames).toEqual({ en: 'English Sample', zh: '中文示例插件' })
+      expect(body.packages[0]?.descriptions).toEqual({ en: 'Sample English desc', zh: '中文简介' })
+    } finally {
+      vi.mocked(fetch).mockImplementation(original)
+    }
+  })
+
+  it('supports HEAD and OPTIONS CORS preflight, and rejects POST with 405 JSON', async () => {
+    const head = await worker.fetch(new Request('https://charts.test/api/data/chart/owner/repo', { method: 'HEAD' }))
+    expect(head.status).toBe(200)
+    expect(head.headers.get('content-type')).toBe('application/json; charset=utf-8')
+    expect(await head.text()).toBe('')
+
+    const preflight = await worker.fetch(new Request('https://charts.test/api/data/developer/owner', { method: 'OPTIONS' }))
+    expect(preflight.status).toBe(204)
+    expect(preflight.headers.get('access-control-allow-origin')).toBe('*')
+    expect(preflight.headers.get('access-control-allow-methods')).toContain('GET')
+
+    const post = await worker.fetch(new Request('https://charts.test/api/data/developer/owner?lang=zh', { method: 'POST' }))
+    expect(post.status).toBe(405)
+    expect(post.headers.get('allow')).toContain('GET')
+    expect(post.headers.get('x-chart-status')).toBe('error')
+    const errBody = (await post.json()) as { error: { code: string; status: number; message: string } }
+    expect(errBody.error.code).toBe('dataMethodNotAllowed')
+    expect(errBody.error.status).toBe(405)
+    expect(errBody.error.message).toBe('请求方法不允许')
+  })
+
+  it('returns semantic 400 and 404 JSON errors for invalid parameters, unknown routes and missing resources', async () => {
+    const cases = [
+      ['/api/data/chart/owner', 404, 'invalidDataUrl'],
+      ['/api/data/nope', 404, 'invalidDataUrl'],
+      ['/api/data/chart/owner/repo?theme=dark', 400, 'unknownChartDataParameter'],
+      ['/api/data/developer/owner?sort=invalid', 400, 'unknownSort'],
+      ['/api/data/chart/nobody/nothing', 404, 'packageNotFound'],
+      ['/api/data/developer/nobody', 404, 'developerNotFound'],
+      ['/api/data/developer/owner?type=themes', 404, 'noPackagesInType'],
+      ['/api/data/chart/owner/repo?start=2020-01-01&end=2020-01-02', 404, 'noHistoryInRange'],
+    ] as const
+    for (const [path, expectedStatus, expectedCode] of cases) {
+      const response = await worker.fetch(new Request(`https://charts.test${path}`))
+      expect(response.status, path).toBe(expectedStatus)
+      expect(response.headers.get('content-type')).toBe('application/json; charset=utf-8')
+      expect(response.headers.get('x-chart-status')).toBe('error')
+      const body = (await response.json()) as { schema: number; error: { code: string; status: number; localized: { en: unknown; zh: unknown } } }
+      expect(body.schema).toBe(1)
+      expect(body.error.code).toBe(expectedCode)
+      expect(body.error.status).toBe(expectedStatus)
+      expect(body.error.localized.en).toBeTruthy()
+      expect(body.error.localized.zh).toBeTruthy()
+    }
+  })
+
+  it('replays stale cached JSON on upstream outages but never masks 404 client errors', async () => {
+    const entries = new Map<string, { response: Response; expiresAt: number }>()
+    const implementation = vi.mocked(fetch).getMockImplementation()!
+    vi.useFakeTimers().setSystemTime(new Date('2026-10-25T00:00:00Z'))
+    try {
+      vi.mocked(caches.default.put).mockImplementation(async (request, response) => {
+        const maxAge = Number(/s-maxage=(\d+)/.exec(response.headers.get('cache-control'))?.[1])
+        entries.set((request as Request).url, { response: response.clone(), expiresAt: Date.now() + maxAge * 1000 })
+      })
+      vi.mocked(caches.default.match).mockImplementation(async (request) => {
+        const entry = request instanceof Request ? entries.get(request.url) : undefined
+        return entry && entry.expiresAt > Date.now() ? entry.response.clone() : undefined
+      })
+      const fresh = await worker.fetch(new Request('https://charts.test/api/data/developer/owner'))
+      expect(fresh.status).toBe(200)
+      expect(fresh.headers.get('x-cache')).toBe('MISS')
+
+      // Cache HIT within TTL.
+      const hit = await worker.fetch(new Request('https://charts.test/api/data/developer/owner'))
+      expect(hit.status).toBe(200)
+      expect(hit.headers.get('x-cache')).toBe('HIT')
+
+      // Advance past 30m TTL and fail upstream -> replays 24h stale JSON.
+      vi.setSystemTime(Date.now() + 1801_000)
+      vi.mocked(fetch).mockImplementation(async () => {
+        throw new Error('offline')
+      })
+      const stale = await worker.fetch(new Request('https://charts.test/api/data/developer/owner'))
+      expect(stale.status).toBe(200)
+      expect(stale.headers.get('x-chart-status')).toBe('stale')
+      expect(stale.headers.get('x-cache')).toBe('STALE')
+      expect(((await stale.json()) as { kind: string }).kind).toBe('developer')
+
+      // If upstream returns 200 with an empty package list, 404 developerNotFound must NOT replay stale data.
+      vi.mocked(fetch).mockImplementation(async () => Response.json({ schema: 1, packages: [] }))
+      const missing = await worker.fetch(new Request('https://charts.test/api/data/developer/owner'))
+      expect(missing.status).toBe(404)
+      expect(((await missing.json()) as { error: { code: string } }).error.code).toBe('developerNotFound')
+    } finally {
+      vi.useRealTimers()
+      vi.mocked(caches.default.match).mockResolvedValue(undefined)
+      vi.mocked(fetch).mockImplementation(implementation)
+    }
+  })
+
+  it('returns 502 on upstream HTTP error when no stale cache is available', async () => {
+    const implementation = vi.mocked(fetch).getMockImplementation()!
+    vi.mocked(fetch).mockImplementation(async () => new Response('down', { status: 503 }))
+    try {
+      const response = await worker.fetch(new Request('https://charts.test/api/data/chart/owner/repo'))
+      expect(response.status).toBe(502)
+      const body = (await response.json()) as { error: { code: string; params: { status: number } } }
+      expect(body.error.code).toBe('dataSourceError')
+      expect(body.error.params).toEqual({ status: 503 })
+    } finally {
+      vi.mocked(fetch).mockImplementation(implementation)
+    }
+  })
+})

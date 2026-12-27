@@ -5,7 +5,16 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { parse } from 'yaml'
-import { developerQueryParameters, parseDeveloperOptions, parseOptions, queryParameters } from '../src/options'
+import {
+  chartDataQueryParameters,
+  developerDataQueryParameters,
+  developerQueryParameters,
+  parseChartDataOptions,
+  parseDeveloperDataOptions,
+  parseDeveloperOptions,
+  parseOptions,
+  queryParameters,
+} from '../src/options'
 
 const text = readFileSync(new URL('../src/openapi.yaml', import.meta.url), 'utf8')
 const spec = parse(text)
@@ -41,7 +50,12 @@ const developerOperations = {
   svg: spec.paths['/api/developer/{owner}'].get,
   png: spec.paths['/api/png/developer/{owner}'].get,
 }
-const operations = { ...chartOperations, devSvg: developerOperations.svg, devPng: developerOperations.png }
+const dataOperations = {
+  chart: spec.paths['/api/data/chart/{owner}/{repo}'].get,
+  developer: spec.paths['/api/data/developer/{owner}'].get,
+}
+const imageOperations = { ...chartOperations, devSvg: developerOperations.svg, devPng: developerOperations.png }
+const operations = { ...imageOperations, dataChart: dataOperations.chart, dataDeveloper: dataOperations.developer }
 
 describe('OpenAPI document', () => {
   it('parses as OpenAPI 3.1 with a title, version and production server', () => {
@@ -51,24 +65,34 @@ describe('OpenAPI document', () => {
     expect(spec.servers.map((server: { url: string }) => server.url)).toContain('https://siyuan-bazaar-stats-graph.sr1.cc.cd')
   })
 
-  it('describes all chart and developer card endpoints with their media types', () => {
+  it('describes all chart, developer card and structured data endpoints with their media types', () => {
     expect(Object.keys(spec.paths)).toEqual([
       '/api/chart/{owner}/{repo}',
       '/api/png/chart/{owner}/{repo}',
       '/api/developer/{owner}',
       '/api/png/developer/{owner}',
+      '/api/data/chart/{owner}/{repo}',
+      '/api/data/developer/{owner}',
     ])
     expect(chartOperations.svg.operationId).toBe('renderSvgChart')
     expect(chartOperations.png.operationId).toBe('renderPngChart')
     expect(developerOperations.svg.operationId).toBe('renderSvgDeveloperCard')
     expect(developerOperations.png.operationId).toBe('renderPngDeveloperCard')
+    expect(dataOperations.chart.operationId).toBe('getChartData')
+    expect(dataOperations.developer.operationId).toBe('getDeveloperData')
     expect(Object.keys(chartOperations.svg.responses['200'].content)).toEqual(['image/svg+xml'])
     expect(Object.keys(chartOperations.png.responses['200'].content)).toEqual(['image/png'])
     expect(Object.keys(developerOperations.svg.responses['200'].content)).toEqual(['image/svg+xml'])
     expect(Object.keys(developerOperations.png.responses['200'].content)).toEqual(['image/png'])
+    expect(Object.keys(dataOperations.chart.responses['200'].content)).toEqual(['application/json'])
+    expect(Object.keys(dataOperations.developer.responses['200'].content)).toEqual(['application/json'])
     // The image endpoints answer 200 for errors too, so no error status is documented.
-    for (const op of Object.values(operations) as { responses: Record<string, unknown> }[]) {
+    for (const op of Object.values(imageOperations) as { responses: Record<string, unknown> }[]) {
       expect(Object.keys(op.responses)).toEqual(['200'])
+    }
+    // The structured JSON data endpoints return semantic REST HTTP error codes.
+    for (const op of Object.values(dataOperations) as { responses: Record<string, unknown> }[]) {
+      expect(Object.keys(op.responses)).toEqual(['200', '400', '404', '405', '502', '503'])
     }
   })
 
@@ -111,6 +135,32 @@ describe('OpenAPI document', () => {
         .map((entry) => entry.name)
       expect(documented.sort()).toEqual([...developerQueryParameters].sort())
     }
+    expect(
+      dataOperations.chart.parameters
+        .map(parameter)
+        .filter((entry: Parameter) => entry.in === 'query')
+        .map((entry: Parameter) => entry.name)
+        .sort(),
+    ).toEqual([...chartDataQueryParameters].sort())
+    expect(
+      dataOperations.developer.parameters
+        .map(parameter)
+        .filter((entry: Parameter) => entry.in === 'query')
+        .map((entry: Parameter) => entry.name)
+        .sort(),
+    ).toEqual([...developerDataQueryParameters].sort())
+    expect(
+      dataOperations.chart.parameters
+        .map(parameter)
+        .filter((entry: Parameter) => entry.in === 'path')
+        .map((entry: Parameter) => entry.name),
+    ).toEqual(['owner', 'repo'])
+    expect(
+      dataOperations.developer.parameters
+        .map(parameter)
+        .filter((entry: Parameter) => entry.in === 'path')
+        .map((entry: Parameter) => entry.name),
+    ).toEqual(['owner'])
     expect(
       chartOperations.svg.parameters
         .map(parameter)
@@ -176,6 +226,27 @@ describe('OpenAPI document', () => {
       const url = new URL(`https://charts.test/api/developer/owner?${name}=${devSamples[name]}`)
       expect(() => parseDeveloperOptions(url)).not.toThrow()
       expect(() => parseDeveloperOptions(url, true)).not.toThrow()
+    }
+    const chartDataSamples: Record<(typeof chartDataQueryParameters)[number], string> = {
+      metrics: 'downloads,rating',
+      range: '30d',
+      start: '2026-08-01',
+      end: '2026-09-01',
+      lang: 'zh',
+    }
+    for (const name of chartDataQueryParameters) {
+      const url = new URL(`https://charts.test/api/data/chart/owner/repo?${name}=${chartDataSamples[name]}`)
+      expect(() => parseChartDataOptions(url)).not.toThrow()
+    }
+    const devDataSamples: Record<(typeof developerDataQueryParameters)[number], string> = {
+      type: 'plugins,themes',
+      sort: 'rating',
+      limit: '20',
+      lang: 'zh',
+    }
+    for (const name of developerDataQueryParameters) {
+      const url = new URL(`https://charts.test/api/data/developer/owner?${name}=${devDataSamples[name]}`)
+      expect(() => parseDeveloperDataOptions(url)).not.toThrow()
     }
   })
 
@@ -271,6 +342,30 @@ describe('OpenAPI document', () => {
         .join('&')
       const route = path.replace('{owner}', example('owner'))
       expect(() => parseDeveloperOptions(new URL(`https://charts.test${route}?${query}`), png)).not.toThrow()
+    }
+    {
+      const params: Parameter[] = spec.paths['/api/data/chart/{owner}/{repo}'].get.parameters.map(parameter)
+      const example = (name: string) => params.find((entry) => entry.name === name)!.example!
+      const query = params
+        .filter((entry) => entry.in === 'query')
+        .map((entry) => [entry.name, entry.schema.default ?? entry.example] as const)
+        .filter(([, value]) => value !== undefined)
+        .map(([name, value]) => `${name}=${value}`)
+        .join('&')
+      const route = `/api/data/chart/${example('owner')}/${example('repo')}`
+      expect(() => parseChartDataOptions(new URL(`https://charts.test${route}?${query}`))).not.toThrow()
+    }
+    {
+      const params: Parameter[] = spec.paths['/api/data/developer/{owner}'].get.parameters.map(parameter)
+      const example = (name: string) => params.find((entry) => entry.name === name)!.example!
+      const query = params
+        .filter((entry) => entry.in === 'query')
+        .map((entry) => [entry.name, entry.schema.default ?? entry.example] as const)
+        .filter(([, value]) => value !== undefined)
+        .map(([name, value]) => `${name}=${value}`)
+        .join('&')
+      const route = `/api/data/developer/${example('owner')}`
+      expect(() => parseDeveloperDataOptions(new URL(`https://charts.test${route}?${query}`))).not.toThrow()
     }
   })
 })

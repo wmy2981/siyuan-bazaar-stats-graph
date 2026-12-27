@@ -2,21 +2,28 @@ openapi: 3.1.0
 info:
   title: SiYuan Bazaar Stats Graph
   version: 1.0.0
-  summary: Static SVG and PNG trend charts and developer profile cards for SiYuan bazaar packages.
+  summary: Static SVG/PNG trend charts, developer profile cards, and structured JSON data APIs for SiYuan bazaar packages.
   description: |
-    Renders one self-contained package trend chart or developer profile card per request from the
-    public statistics that
-    [TCOTC/siyuan-bazaar-stats](https://github.com/TCOTC/siyuan-bazaar-stats) publishes for the
-    SiYuan bazaar. No API key is required, and endpoints are addressed by GitHub repository or
-    account.
+    Renders one self-contained package trend chart or developer profile card per request — and
+    serves complete, structured JSON datasets for third-party integrations — from the public
+    statistics that [TCOTC/siyuan-bazaar-stats](https://github.com/TCOTC/siyuan-bazaar-stats)
+    publishes for the SiYuan bazaar. No API key is required, and endpoints are addressed by GitHub
+    repository or account.
 
-    ## Always an image
+    ## Image endpoints vs. JSON data endpoints
 
-    All image endpoints answer `200` with an image body — for a valid chart or card, for a
-    parameter mistake and for an upstream failure alike — so an embed fails visibly instead of
-    turning into a broken image in a README. Read `X-Chart-Status` to tell a valid image (`ok`)
-    from an error card (`error`), and `X-Cache` to tell which copy the edge served. Only `GET`
-    and `HEAD` are meaningful; any other method answers the `methodNotAllowed` error card.
+    All **image endpoints** (`/api/chart/...`, `/api/developer/...`, and their `/api/png/...`
+    equivalents) answer `200` with an image body — for a valid chart or card, for a parameter
+    mistake and for an upstream failure alike — so an embed fails visibly instead of turning into
+    a broken image in a README. Read `X-Chart-Status` to tell a valid image (`ok`) from an error
+    card (`error`), and `X-Cache` to tell which copy the edge served. Only `GET` and `HEAD` are
+    meaningful; any other method answers the `methodNotAllowed` error card.
+
+    All **structured JSON data endpoints** (`/api/data/chart/{owner}/{repo}` and
+    `/api/data/developer/{owner}`) follow standard REST conventions: they return `application/json`
+    with semantic HTTP status codes (`200`, `400`, `404`, `405`, `502`, `503`) and a structured
+    error envelope carrying machine-readable error codes plus bilingual (`en` / `zh`) messages and
+    actionable hints. They also answer `OPTIONS` CORS preflight with `204`.
 
     ## Error cards
 
@@ -70,6 +77,12 @@ tags:
       One profile card per GitHub developer, aggregating every published SiYuan bazaar package
       owned by that account in `summary.json`. Supports full and compact layouts, category
       filtering, section toggles and both SVG and PNG output.
+  - name: Structured Data
+    description: |
+      Complete, self-describing JSON APIs for both package trend charts and developer profiles,
+      designed for third-party dashboards, widgets, bots and custom visualisations. Returns
+      semantic REST HTTP status codes, bilingual metadata, five-star rating distributions, range
+      analytics, sparklines and category breakdowns.
 paths:
   /api/chart/{owner}/{repo}:
     get:
@@ -309,6 +322,163 @@ paths:
                 type: string
                 format: binary
                 contentMediaType: image/png
+  /api/data/chart/{owner}/{repo}:
+    get:
+      tags:
+        - Structured Data
+      operationId: getChartData
+      summary: Fetch structured package & trend chart data as JSON
+      description: |
+        Returns the complete structured JSON dataset behind a package trend chart: canonical
+        package metadata (including bilingual `displayNames` and `descriptions` from the official
+        SiYuan bazaar catalog when available), current snapshot metrics with 24h deltas and
+        five-star rating distribution, computed range analytics (`start`, `end`, `delta`,
+        `deltaPercent`, `min`, `max`, `averagePerDay`), sparklines, and the full time series with
+        Unix millisecond timestamps, ISO-8601 UTC strings and a `synthetic` flag marking
+        window-start carry-forward baselines.
+
+        Defaults to all three metrics (`downloads,rating,ratings`) and `range=all`. `HEAD` returns
+        the same status and headers with an empty body; `OPTIONS` returns `204` for CORS preflight.
+
+        Example: `/api/data/chart/wmy2981/ai-title-siyuan?range=90d`.
+      parameters:
+        - $ref: '#/components/parameters/owner'
+        - $ref: '#/components/parameters/repo'
+        - $ref: '#/components/parameters/dataMetrics'
+        - $ref: '#/components/parameters/range'
+        - $ref: '#/components/parameters/start'
+        - $ref: '#/components/parameters/end'
+        - $ref: '#/components/parameters/lang'
+      responses:
+        '200':
+          description: Complete structured package metadata, analytics and time series.
+          headers:
+            X-Chart-Status:
+              $ref: '#/components/headers/X-Chart-Status'
+            X-Cache:
+              $ref: '#/components/headers/X-Cache'
+            Cache-Control:
+              $ref: '#/components/headers/Cache-Control'
+            CDN-Cache-Control:
+              $ref: '#/components/headers/CDN-Cache-Control'
+            X-Fetched-At:
+              $ref: '#/components/headers/X-Fetched-At'
+            X-Data-Stale:
+              $ref: '#/components/headers/X-Data-Stale'
+            Access-Control-Allow-Origin:
+              $ref: '#/components/headers/Access-Control-Allow-Origin'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChartDataResponse'
+        '400':
+          description: Invalid, repeated, conflicting or out-of-range query parameter.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDataResponse'
+        '404':
+          description: Package not found or no history exists in the requested date range.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDataResponse'
+        '405':
+          description: Method not allowed (only `GET`, `HEAD` and `OPTIONS` are supported).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDataResponse'
+        '502':
+          description: Upstream data source returned an error, invalid payload or unsupported schema.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDataResponse'
+        '503':
+          description: Upstream data source is temporarily unavailable and no fresh stale copy exists.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDataResponse'
+  /api/data/developer/{owner}:
+    get:
+      tags:
+        - Structured Data
+      operationId: getDeveloperData
+      summary: Fetch structured developer profile & packages data as JSON
+      description: |
+        Returns the complete structured JSON dataset behind a developer profile card: canonical
+        GitHub owner info, all bazaar author aliases, aggregated summary KPIs (downloads, 24h
+        deltas, weighted average rating, aggregated five-star distribution), per-category
+        breakdowns with download and package shares, and the full detailed list of packages
+        (including bilingual `displayNames` and `descriptions`, sparklines, five-star rating
+        distributions, and direct links to each package's data/SVG/PNG endpoints).
+
+        Returns all matching packages by default (`limit` omitted), sorted by `downloads`
+        descending. When `limit` is provided, `summary` and `categories` still aggregate every
+        matching package while `packages` returns the top slice. `HEAD` returns the same status
+        and headers with an empty body; `OPTIONS` returns `204` for CORS preflight.
+
+        Example: `/api/data/developer/wmy2981?sort=downloads`.
+      parameters:
+        - $ref: '#/components/parameters/owner'
+        - $ref: '#/components/parameters/type'
+        - $ref: '#/components/parameters/developerSort'
+        - $ref: '#/components/parameters/developerDataLimit'
+        - $ref: '#/components/parameters/lang'
+      responses:
+        '200':
+          description: Complete structured developer profile, category breakdown and package list.
+          headers:
+            X-Chart-Status:
+              $ref: '#/components/headers/X-Chart-Status'
+            X-Cache:
+              $ref: '#/components/headers/X-Cache'
+            Cache-Control:
+              $ref: '#/components/headers/Cache-Control'
+            CDN-Cache-Control:
+              $ref: '#/components/headers/CDN-Cache-Control'
+            X-Fetched-At:
+              $ref: '#/components/headers/X-Fetched-At'
+            X-Data-Stale:
+              $ref: '#/components/headers/X-Data-Stale'
+            Access-Control-Allow-Origin:
+              $ref: '#/components/headers/Access-Control-Allow-Origin'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeveloperDataResponse'
+        '400':
+          description: Invalid, repeated or out-of-range query parameter.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDataResponse'
+        '404':
+          description: Developer not found or no packages match the requested `type` filter.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDataResponse'
+        '405':
+          description: Method not allowed (only `GET`, `HEAD` and `OPTIONS` are supported).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDataResponse'
+        '502':
+          description: Upstream data source returned an error, invalid payload or unsupported schema.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDataResponse'
+        '503':
+          description: Upstream data source is temporarily unavailable and no fresh stale copy exists.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDataResponse'
 components:
   parameters:
     owner:
@@ -581,6 +751,47 @@ components:
       schema:
         type: boolean
         default: true
+    dataMetrics:
+      name: metrics
+      in: query
+      required: false
+      description: |
+        Comma-separated metrics to include in `series` and `summary` (`downloads`, `rating`,
+        `ratings`). Defaults to all three metrics so callers receive the complete dataset.
+      schema:
+        type: string
+        default: downloads,rating,ratings
+        pattern: '^\s*(downloads|rating|ratings)\s*(,\s*(downloads|rating|ratings)\s*)*$'
+      example: downloads,rating,ratings
+    developerSort:
+      name: sort
+      in: query
+      required: false
+      description: |
+        Sort order for the returned `packages` array (`downloads`, `rating`, `ratings`,
+        `delta24h`, `updated`, `name`).
+      schema:
+        type: string
+        enum:
+          - downloads
+          - rating
+          - ratings
+          - delta24h
+          - updated
+          - name
+        default: downloads
+    developerDataLimit:
+      name: limit
+      in: query
+      required: false
+      description: |
+        Optional maximum number of packages to return in `packages` (1 to 100). Omit to return all
+        matching packages; `summary` and `categories` always cover all matching packages.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+      example: 20
   headers:
     X-Chart-Status:
       description: |
@@ -629,8 +840,651 @@ components:
         enum:
           - 'true'
     Access-Control-Allow-Origin:
-      description: Always `*`, so charts can be fetched from any page.
+      description: Always `*`, so charts and structured data can be fetched from any page.
       schema:
         type: string
         enum:
           - '*'
+  schemas:
+    LocalizedField:
+      type: object
+      required: [en, zh]
+      properties:
+        en:
+          type: [string, 'null']
+        zh:
+          type: [string, 'null']
+    RatingDetail:
+      type: object
+      required: [average, count, distribution]
+      properties:
+        average:
+          type: number
+          description: Weighted average rating from 1 to 5.
+        count:
+          type: integer
+          minimum: 1
+          description: Total number of ratings.
+        distribution:
+          type: [array, 'null']
+          description: Five-star histogram `[1★, 2★, 3★, 4★, 5★]`, or `null` when unavailable.
+          minItems: 5
+          maxItems: 5
+          items:
+            type: integer
+            minimum: 0
+    DataMeta:
+      type: object
+      required:
+        - source
+        - stale
+        - upstreamSchema
+        - fetchedAt
+        - lastUpdated
+        - lastUpdatedIso
+        - summaryPublishedAt
+        - summaryPublishedAtIso
+        - summaryUpdatedAt
+        - summaryUpdatedAtIso
+        - summaryGeneration
+        - attribution
+      properties:
+        source:
+          type: string
+          enum: [detail, snapshots, summary]
+        stale:
+          type: boolean
+        upstreamSchema:
+          type: integer
+        fetchedAt:
+          type: string
+          format: date-time
+        lastUpdated:
+          type: [integer, 'null']
+          description: Latest upstream observation or publication time in Unix milliseconds.
+        lastUpdatedIso:
+          type: [string, 'null']
+          format: date-time
+        summaryPublishedAt:
+          type: [integer, 'null']
+        summaryPublishedAtIso:
+          type: [string, 'null']
+          format: date-time
+        summaryUpdatedAt:
+          type: [integer, 'null']
+        summaryUpdatedAtIso:
+          type: [string, 'null']
+          format: date-time
+        summaryGeneration:
+          type: [string, 'null']
+        attribution:
+          type: object
+          required: [source, license, url]
+          properties:
+            source:
+              type: string
+            license:
+              type: string
+            url:
+              type: string
+              format: uri
+    ChartSeriesPoint:
+      type: object
+      required: [timestamp, iso, synthetic]
+      properties:
+        timestamp:
+          type: integer
+          description: Observation time in Unix milliseconds (UTC).
+        iso:
+          type: string
+          format: date-time
+        synthetic:
+          type: boolean
+          description: True when carried forward to the start boundary rather than directly observed.
+        downloads:
+          type: integer
+          minimum: 0
+        rating:
+          type: [number, 'null']
+        ratings:
+          type: [integer, 'null']
+        ratingDistribution:
+          type: [array, 'null']
+          minItems: 5
+          maxItems: 5
+          items:
+            type: integer
+            minimum: 0
+    MetricRangeStats:
+      type: object
+      required: [start, end, delta, deltaPercent, min, max, pointCount]
+      properties:
+        start:
+          type: [number, 'null']
+        end:
+          type: [number, 'null']
+        delta:
+          type: [number, 'null']
+        deltaPercent:
+          type: [number, 'null']
+        min:
+          type: [number, 'null']
+        max:
+          type: [number, 'null']
+        pointCount:
+          type: integer
+          minimum: 0
+    DownloadsRangeStats:
+      allOf:
+        - $ref: '#/components/schemas/MetricRangeStats'
+        - type: object
+          required: [averagePerDay]
+          properties:
+            averagePerDay:
+              type: [number, 'null']
+    ChartDataResponse:
+      type: object
+      required: [schema, kind, meta, query, package, current, summary, sparklines, series, links]
+      properties:
+        schema:
+          type: integer
+          const: 1
+        kind:
+          type: string
+          const: chart
+        meta:
+          $ref: '#/components/schemas/DataMeta'
+        query:
+          type: object
+          required: [owner, repo, fullRepo, metrics, range, start, startIso, end, endIso, lang]
+          properties:
+            owner:
+              type: string
+            repo:
+              type: string
+            fullRepo:
+              type: string
+            metrics:
+              type: array
+              items:
+                type: string
+                enum: [downloads, rating, ratings]
+            range:
+              type: string
+              enum: [30d, 90d, 1y, all, custom]
+            start:
+              type: [integer, 'null']
+            startIso:
+              type: [string, 'null']
+              format: date-time
+            end:
+              type: [integer, 'null']
+            endIso:
+              type: [string, 'null']
+              format: date-time
+            lang:
+              type: string
+              enum: [en, zh, auto]
+        package:
+          type: object
+          required: [name, displayName, displayNames, description, descriptions, type, repo, repoUrl, author, iconUrl, updatedAt, updatedAtIso]
+          properties:
+            name:
+              type: string
+            displayName:
+              type: string
+            displayNames:
+              $ref: '#/components/schemas/LocalizedField'
+            description:
+              type: [string, 'null']
+            descriptions:
+              $ref: '#/components/schemas/LocalizedField'
+            type:
+              type: [string, 'null']
+              enum: [plugins, themes, widgets, icons, templates, null]
+            repo:
+              type: string
+            repoUrl:
+              type: string
+              format: uri
+            author:
+              type: [string, 'null']
+            iconUrl:
+              type: [string, 'null']
+              format: uri
+            updatedAt:
+              type: [integer, 'null']
+            updatedAtIso:
+              type: [string, 'null']
+              format: date-time
+        current:
+          type: object
+          required: [downloads, downloadDelta24h, rating, ratingCountDelta24h, observedAt, observedAtIso]
+          properties:
+            downloads:
+              type: [integer, 'null']
+            downloadDelta24h:
+              type: [integer, 'null']
+            rating:
+              oneOf:
+                - $ref: '#/components/schemas/RatingDetail'
+                - type: 'null'
+            ratingCountDelta24h:
+              type: [integer, 'null']
+            observedAt:
+              type: [integer, 'null']
+            observedAtIso:
+              type: [string, 'null']
+              format: date-time
+        summary:
+          type: object
+          required:
+            - totalPoints
+            - observedPoints
+            - hasBoundaryBaseline
+            - firstPointAt
+            - firstPointAtIso
+            - lastPointAt
+            - lastPointAtIso
+            - firstObservedAt
+            - firstObservedAtIso
+            - lastObservedAt
+            - lastObservedAtIso
+            - spanDays
+            - fullHistory
+          properties:
+            totalPoints:
+              type: integer
+            observedPoints:
+              type: integer
+            hasBoundaryBaseline:
+              type: boolean
+            firstPointAt:
+              type: [integer, 'null']
+            firstPointAtIso:
+              type: [string, 'null']
+            lastPointAt:
+              type: [integer, 'null']
+            lastPointAtIso:
+              type: [string, 'null']
+            firstObservedAt:
+              type: [integer, 'null']
+            firstObservedAtIso:
+              type: [string, 'null']
+            lastObservedAt:
+              type: [integer, 'null']
+            lastObservedAtIso:
+              type: [string, 'null']
+            spanDays:
+              type: number
+            fullHistory:
+              type: object
+              required: [pointCount, firstObservedAt, firstObservedAtIso, lastObservedAt, lastObservedAtIso]
+              properties:
+                pointCount:
+                  type: integer
+                firstObservedAt:
+                  type: [integer, 'null']
+                firstObservedAtIso:
+                  type: [string, 'null']
+                lastObservedAt:
+                  type: [integer, 'null']
+                lastObservedAtIso:
+                  type: [string, 'null']
+            downloads:
+              $ref: '#/components/schemas/DownloadsRangeStats'
+            rating:
+              $ref: '#/components/schemas/MetricRangeStats'
+            ratings:
+              $ref: '#/components/schemas/MetricRangeStats'
+        sparklines:
+          type: object
+          required: [downloads, ratingAverage]
+          properties:
+            downloads:
+              type: [array, 'null']
+              items:
+                type: number
+            ratingAverage:
+              type: [array, 'null']
+              items:
+                type: number
+        series:
+          type: array
+          items:
+            $ref: '#/components/schemas/ChartSeriesPoint'
+        links:
+          type: object
+          required: [self, svg, png, developer]
+          properties:
+            self:
+              type: string
+              format: uri
+            svg:
+              type: string
+              format: uri
+            png:
+              type: string
+              format: uri
+            developer:
+              type: string
+              format: uri
+    CategoryBreakdownItem:
+      type: object
+      required: [type, count, share, downloads, downloadShare, downloadDelta24h, ratedPackageCount, rating, ratingCountDelta24h]
+      properties:
+        type:
+          type: string
+          enum: [plugins, themes, widgets, icons, templates]
+        count:
+          type: integer
+        share:
+          type: number
+        downloads:
+          type: integer
+        downloadShare:
+          type: number
+        downloadDelta24h:
+          type: [integer, 'null']
+        ratedPackageCount:
+          type: integer
+        rating:
+          oneOf:
+            - $ref: '#/components/schemas/RatingDetail'
+            - type: 'null'
+        ratingCountDelta24h:
+          type: [integer, 'null']
+    DeveloperPackageDetail:
+      type: object
+      required:
+        - rank
+        - name
+        - displayName
+        - displayNames
+        - description
+        - descriptions
+        - type
+        - repo
+        - repoUrl
+        - author
+        - iconUrl
+        - updatedAt
+        - updatedAtIso
+        - downloads
+        - downloadShare
+        - downloadDelta24h
+        - rating
+        - ratingCountDelta24h
+        - sparklines
+        - links
+      properties:
+        rank:
+          type: integer
+          minimum: 1
+        name:
+          type: string
+        displayName:
+          type: string
+        displayNames:
+          $ref: '#/components/schemas/LocalizedField'
+        description:
+          type: [string, 'null']
+        descriptions:
+          $ref: '#/components/schemas/LocalizedField'
+        type:
+          type: [string, 'null']
+          enum: [plugins, themes, widgets, icons, templates, null]
+        repo:
+          type: string
+        repoUrl:
+          type: string
+          format: uri
+        author:
+          type: [string, 'null']
+        iconUrl:
+          type: [string, 'null']
+          format: uri
+        updatedAt:
+          type: [integer, 'null']
+        updatedAtIso:
+          type: [string, 'null']
+          format: date-time
+        downloads:
+          type: integer
+        downloadShare:
+          type: number
+        downloadDelta24h:
+          type: [integer, 'null']
+        rating:
+          oneOf:
+            - $ref: '#/components/schemas/RatingDetail'
+            - type: 'null'
+        ratingCountDelta24h:
+          type: [integer, 'null']
+        sparklines:
+          type: object
+          required: [downloads, ratingAverage]
+          properties:
+            downloads:
+              type: [array, 'null']
+              items:
+                type: number
+            ratingAverage:
+              type: [array, 'null']
+              items:
+                type: number
+        links:
+          type: object
+          required: [data, svg, png]
+          properties:
+            data:
+              type: string
+              format: uri
+            svg:
+              type: string
+              format: uri
+            png:
+              type: string
+              format: uri
+    DeveloperDataResponse:
+      type: object
+      required: [schema, kind, meta, query, developer, summary, categories, packages, links]
+      properties:
+        schema:
+          type: integer
+          const: 1
+        kind:
+          type: string
+          const: developer
+        meta:
+          $ref: '#/components/schemas/DataMeta'
+        query:
+          type: object
+          required: [owner, types, sort, limit, lang]
+          properties:
+            owner:
+              type: string
+            types:
+              type: [array, 'null']
+              items:
+                type: string
+                enum: [plugins, themes, widgets, icons, templates]
+            sort:
+              type: string
+              enum: [downloads, rating, ratings, delta24h, updated, name]
+            limit:
+              type: [integer, 'null']
+            lang:
+              type: string
+              enum: [en, zh, auto]
+        developer:
+          type: object
+          required: [owner, author, authors, profileUrl, avatarUrl]
+          properties:
+            owner:
+              type: string
+            author:
+              type: [string, 'null']
+            authors:
+              type: array
+              items:
+                type: string
+            profileUrl:
+              type: string
+              format: uri
+            avatarUrl:
+              type: string
+              format: uri
+        summary:
+          type: object
+          required:
+            - packageCount
+            - returnedPackageCount
+            - totalPackageCount
+            - ratedPackageCount
+            - unratedPackageCount
+            - totalDownloads
+            - averageDownloadsPerPackage
+            - downloadDelta24h
+            - rating
+            - ratingCountDelta24h
+            - latestPackageUpdatedAt
+            - latestPackageUpdatedAtIso
+            - topPackage
+          properties:
+            packageCount:
+              type: integer
+            returnedPackageCount:
+              type: integer
+            totalPackageCount:
+              type: integer
+            ratedPackageCount:
+              type: integer
+            unratedPackageCount:
+              type: integer
+            totalDownloads:
+              type: integer
+            averageDownloadsPerPackage:
+              type: number
+            downloadDelta24h:
+              type: [integer, 'null']
+            rating:
+              oneOf:
+                - $ref: '#/components/schemas/RatingDetail'
+                - type: 'null'
+            ratingCountDelta24h:
+              type: [integer, 'null']
+            latestPackageUpdatedAt:
+              type: [integer, 'null']
+            latestPackageUpdatedAtIso:
+              type: [string, 'null']
+              format: date-time
+            topPackage:
+              type: [object, 'null']
+              properties:
+                name:
+                  type: string
+                displayName:
+                  type: string
+                repo:
+                  type: string
+                downloads:
+                  type: integer
+        categories:
+          type: object
+          required: [counts, allCounts, breakdown]
+          properties:
+            counts:
+              type: object
+              required: [plugins, themes, widgets, icons, templates]
+              properties:
+                plugins:
+                  type: integer
+                themes:
+                  type: integer
+                widgets:
+                  type: integer
+                icons:
+                  type: integer
+                templates:
+                  type: integer
+            allCounts:
+              type: object
+              required: [plugins, themes, widgets, icons, templates]
+              properties:
+                plugins:
+                  type: integer
+                themes:
+                  type: integer
+                widgets:
+                  type: integer
+                icons:
+                  type: integer
+                templates:
+                  type: integer
+            breakdown:
+              type: array
+              items:
+                $ref: '#/components/schemas/CategoryBreakdownItem'
+        packages:
+          type: array
+          items:
+            $ref: '#/components/schemas/DeveloperPackageDetail'
+        links:
+          type: object
+          required: [self, svg, png]
+          properties:
+            self:
+              type: string
+              format: uri
+            svg:
+              type: string
+              format: uri
+            png:
+              type: string
+              format: uri
+    ErrorDataResponse:
+      type: object
+      required: [schema, error]
+      properties:
+        schema:
+          type: integer
+          const: 1
+        error:
+          type: object
+          required: [code, status, message, hint, localized]
+          properties:
+            code:
+              type: string
+            status:
+              type: integer
+            message:
+              type: string
+            hint:
+              type: string
+            localized:
+              type: object
+              required: [en, zh]
+              properties:
+                en:
+                  type: object
+                  required: [message, hint]
+                  properties:
+                    message:
+                      type: string
+                    hint:
+                      type: string
+                zh:
+                  type: object
+                  required: [message, hint]
+                  properties:
+                    message:
+                      type: string
+                    hint:
+                      type: string
+            params:
+              type: object
+              additionalProperties:
+                oneOf:
+                  - type: string
+                  - type: number

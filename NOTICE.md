@@ -18,8 +18,12 @@ fields (`name`, `displayName`, `type`, `repo`, `iconURL`, `downloads`, `download
 `rating`, `ratingCountDelta24h`, and `publishedAt` / `updatedAt`) to aggregate totals, weighted
 ratings, category counts and top packages (with package icons inlined as `data:` URIs when
 available, falling back to category dots), plus localized `displayName` entries from the
-official SiYuan bazaar catalog (`stage/<type>.json`) when available. No other field is
-displayed.
+official SiYuan bazaar catalog (`stage/<type>.json`) when available. Structured JSON data
+endpoints (`/api/data/chart/{owner}/{repo}` and `/api/data/developer/{owner}`) additionally
+surface `author`, `description`, `sparklineDownloads`, `sparklineAverage`, `updatedAt`,
+`generation`, and five-star rating distributions (`x` / `rating.distribution`) together with
+localized `displayName` and `description` entries from `stage/<type>.json` and computed range
+and category aggregates. No other field is returned.
 
 ### Modifications
 

@@ -23,9 +23,17 @@ export const ERRORS = {
     en: { message: 'Method not allowed', hint: 'Use a GET request for this SVG endpoint.' },
     zh: { message: '请求方法不允许', hint: '请使用 GET 请求此 SVG 接口。' },
   },
+  dataMethodNotAllowed: {
+    en: { message: 'Method not allowed', hint: 'Use a GET or HEAD request for this JSON data endpoint.' },
+    zh: { message: '请求方法不允许', hint: '请使用 GET 或 HEAD 请求此 JSON 数据接口。' },
+  },
   invalidChartUrl: {
     en: { message: 'Invalid chart URL', hint: 'Use /api/chart/{owner}/{repo}, /api/developer/{owner}, or their /api/png/ equivalents.' },
     zh: { message: '图表链接无效', hint: '请使用 /api/chart/{owner}/{repo}、/api/developer/{owner} 或对应的 /api/png/ 接口。' },
+  },
+  invalidDataUrl: {
+    en: { message: 'Invalid data API URL', hint: 'Use /api/data/chart/{owner}/{repo} or /api/data/developer/{owner}.' },
+    zh: { message: '数据接口链接无效', hint: '请使用 /api/data/chart/{owner}/{repo} 或 /api/data/developer/{owner}。' },
   },
   unknownParameter: {
     en: { message: 'Unknown parameter: {{name}}', hint: 'Use metrics, theme, width, height, range, start, end, lang, title, legend, grid, area or updated.' },
@@ -34,6 +42,14 @@ export const ERRORS = {
   unknownDeveloperParameter: {
     en: { message: 'Unknown parameter: {{name}}', hint: 'Use layout, type, limit, hide, name, icons, theme, lang, width, height, title or updated.' },
     zh: { message: '未知参数：{{name}}', hint: '请使用 layout、type、limit、hide、name、icons、theme、lang、width、height、title 或 updated。' },
+  },
+  unknownChartDataParameter: {
+    en: { message: 'Unknown parameter: {{name}}', hint: 'Use metrics, range, start, end or lang.' },
+    zh: { message: '未知参数：{{name}}', hint: '请使用 metrics、range、start、end 或 lang。' },
+  },
+  unknownDeveloperDataParameter: {
+    en: { message: 'Unknown parameter: {{name}}', hint: 'Use type, sort, limit or lang.' },
+    zh: { message: '未知参数：{{name}}', hint: '请使用 type、sort、limit 或 lang。' },
   },
   repeatedParameter: {
     en: { message: 'Invalid {{name}}', hint: 'Provide one {{name}} parameter.' },
@@ -86,6 +102,10 @@ export const ERRORS = {
   unknownHide: {
     en: { message: 'Unknown hide section', hint: 'Use hide=avatar,rating,delta,types,packages (one or more).' },
     zh: { message: '未知隐藏项', hint: '请使用 hide=avatar,rating,delta,types,packages（可多选）。' },
+  },
+  unknownSort: {
+    en: { message: 'Unknown sort order', hint: 'Use sort=downloads, rating, ratings, delta24h, updated or name.' },
+    zh: { message: '未知排序方式', hint: '请使用 sort=downloads、rating、ratings、delta24h、updated 或 name。' },
   },
   invalidName: {
     en: { message: 'Invalid name', hint: 'name must be 1 to 60 printable characters.' },

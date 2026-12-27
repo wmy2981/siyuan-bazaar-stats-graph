@@ -17,6 +17,7 @@
       'aria.copyUrl': 'Copy chart URL',
       'aria.copyHtml': 'Copy HTML image tag',
       'aria.copyMarkdown': 'Copy Markdown for README',
+      'aria.copyJson': 'Copy structured JSON API URL',
       'nav.docs': 'API docs',
       'nav.source': 'Source',
       'hero.eyebrow': 'SVG chart builder',
@@ -112,6 +113,7 @@
       'snippet.url': 'Link',
       'snippet.html': 'HTML',
       'snippet.markdown': 'Markdown',
+      'snippet.json': 'JSON API',
       'action.copied': 'Copied',
       'action.copyFailed': 'Copy failed',
       'alt.chart': 'SiYuan bazaar package trends for {repo}',
@@ -134,6 +136,7 @@
       'aria.copyUrl': '复制图表链接',
       'aria.copyHtml': '复制 HTML 图片标签',
       'aria.copyMarkdown': '复制 README Markdown',
+      'aria.copyJson': '复制结构化 JSON API 链接',
       'nav.docs': '接口文档',
       'nav.source': '源码',
       'hero.eyebrow': 'SVG 图表生成器',
@@ -229,6 +232,7 @@
       'snippet.url': 'Link',
       'snippet.html': 'HTML',
       'snippet.markdown': 'Markdown',
+      'snippet.json': 'JSON API',
       'action.copied': '已复制',
       'action.copyFailed': '复制失败',
       'alt.chart': '{repo} 的思源集市包趋势',
@@ -285,6 +289,7 @@
     url: document.querySelector('#code-url'),
     html: document.querySelector('#code-html'),
     markdown: document.querySelector('#code-markdown'),
+    json: document.querySelector('#code-json'),
   }
   const metricOrder = ['downloads', 'rating', 'ratings']
   const typeOrder = ['plugins', 'themes', 'widgets', 'icons', 'templates']
@@ -683,10 +688,10 @@
     setSnippets('', '', defaults.width, defaults.height)
   }
 
-  /** Fill the three copyable snippets, keeping the markup highlighted. */
-  function setSnippets(url, alt, width, height) {
+  /** Fill the copyable snippets, keeping the markup highlighted. */
+  function setSnippets(url, alt, width, height, jsonUrl = '') {
     if (!url) {
-      for (const code of Object.values(codeElements)) code.textContent = ''
+      for (const code of Object.values(codeElements)) if (code) code.textContent = ''
       for (const button of copyButtons) button.disabled = true
       return
     }
@@ -696,6 +701,7 @@
     const heightAttr = height ? `\n  height="${height}"` : ''
     codeElements.html.innerHTML = highlightHtml(`<img\n  src="${url}"\n  alt="${alt}"\n  width="${width}"${heightAttr}\n>`)
     codeElements.markdown.innerHTML = highlightMarkdown(`![${alt}](${url})`)
+    if (codeElements.json) codeElements.json.textContent = jsonUrl
     for (const button of copyButtons) button.disabled = false
   }
 
@@ -772,6 +778,33 @@
     params.set('lang', langSelect.value)
     const path = repo.split('/').map(encodeURIComponent).join('/')
     return `${location.origin}/api/chart/${path}?${params.toString().replaceAll('%2C', ',')}`
+  }
+
+  /** Build the structured JSON data URL for a package chart. */
+  function buildChartDataUrl(repo) {
+    const range = selectedValue(rangeInputs)
+    const params = new URLSearchParams()
+    if (range === 'custom') {
+      if (startInput.value) params.set('start', startInput.value)
+      if (endInput.value) params.set('end', endInput.value)
+    } else if (range && range !== 'all') {
+      params.set('range', range)
+    }
+    if (langSelect.value && langSelect.value !== 'auto') params.set('lang', langSelect.value)
+    const path = repo.split('/').map(encodeURIComponent).join('/')
+    const query = params.toString().replaceAll('%2C', ',')
+    return `${location.origin}/api/data/chart/${path}${query ? `?${query}` : ''}`
+  }
+
+  /** Build the structured JSON data URL for a developer profile. */
+  function buildDeveloperDataUrl(owner) {
+    const selectedTypes = new Set(devTypeInputs.filter((input) => input.checked).map((input) => input.value))
+    const types = typeOrder.filter((item) => selectedTypes.has(item))
+    const params = new URLSearchParams()
+    if (types.length) params.set('type', types.join(','))
+    if (langSelect.value && langSelect.value !== 'auto') params.set('lang', langSelect.value)
+    const query = params.toString().replaceAll('%2C', ',')
+    return `${location.origin}/api/data/developer/${encodeURIComponent(owner)}${query ? `?${query}` : ''}`
   }
 
   /** Build the developer profile card URL from the form. */
@@ -877,8 +910,9 @@
         return
       }
       const { url, width, height } = buildDeveloperUrl(owner)
+      const jsonUrl = buildDeveloperDataUrl(owner)
       const alt = t('alt.developer', { owner })
-      setSnippets(url, alt, width, height)
+      setSnippets(url, alt, width, height, jsonUrl)
       updatePreview(url, alt, width, height, `/api/developer/${owner}`)
       return
     }
@@ -908,8 +942,9 @@
     const width = clampInteger(widthInput, defaults.width, 320, 1600)
     const height = clampInteger(heightInput, defaults.height, 200, 1000)
     const url = buildUrl(repo)
+    const jsonUrl = buildChartDataUrl(repo)
     const alt = t('alt.chart', { repo })
-    setSnippets(url, alt, width, height)
+    setSnippets(url, alt, width, height, jsonUrl)
     updatePreview(url, alt, width, height, `/api/chart/${repo}`)
   }
 

@@ -2,9 +2,10 @@
  * Worker entry point: serves the chart builder at /, SVG charts at
  * /api/chart/{owner}/{repo}, PNG charts at /api/png/chart/{owner}/{repo},
  * developer profile cards at /api/developer/{owner} and /api/png/developer/{owner},
+ * structured JSON data at /api/data/chart/{owner}/{repo} and /api/data/developer/{owner},
  * the OpenAPI description at /openapi.yaml and its Swagger UI at /docs.
  * SVG routes always answer expected errors with SVG; PNG routes answer with
- * a rasterised error chart instead.
+ * a rasterised error chart; JSON data routes answer with semantic REST status codes.
  */
 import { waitUntil } from 'cloudflare:workers'
 import swaggerBundle from 'swagger-ui-dist/swagger-ui-bundle.js?raw'
@@ -13,27 +14,45 @@ import { renderAutoErrorChart, renderChart, renderErrorChart, type ChartOptions 
 import demoHtml from './demo/demo.html?raw'
 import demoScript from './demo/demo.js?raw'
 import demoStyles from './demo/demo.css?raw'
-import { ChartError, loadAvatar, loadDeveloper, loadLocalizedNames, loadPackage, loadPackageIcons } from './data'
+import {
+  ChartError,
+  loadAvatar,
+  loadDeveloper,
+  loadDeveloperData,
+  loadLocalizedMeta,
+  loadLocalizedNames,
+  loadPackage,
+  loadPackageData,
+  loadPackageIcons,
+} from './data'
 import { renderDeveloperCard, type DeveloperCardOptions } from './developer'
 import docsHtml from './docs/swagger.html?raw'
 import docsScript from './docs/swagger.js?raw'
 import type { ResolvedLanguage } from './fonts'
 import { localizeError } from './i18n'
 import openapiSpec from './openapi.yaml?raw'
-import { parseDeveloperOptions, parseOptions, sliceHistory } from './options'
+import { parseChartDataOptions, parseDeveloperDataOptions, parseDeveloperOptions, parseOptions, sliceHistory } from './options'
 import { svgToPng } from './png'
+import { buildChartData, buildDeveloperData, buildErrorData, isUpstreamError } from './structured'
 
-/** Owner and repo path shapes shared by all image routes; mirrors GitHub's slug rules. */
+/** Owner and repo path shapes shared by all API routes; mirrors GitHub's slug rules. */
 const ownerSlug = '([A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))'
 const repoSlug = '([A-Za-z0-9_.-]{1,100})'
 const svgRoute = new RegExp(`^/api/chart/${ownerSlug}/${repoSlug}/?$`)
 const pngRoute = new RegExp(`^/api/png/chart/${ownerSlug}/${repoSlug}/?$`)
 const developerSvgRoute = new RegExp(`^/api/developer/${ownerSlug}/?$`)
 const developerPngRoute = new RegExp(`^/api/png/developer/${ownerSlug}/?$`)
+const chartDataRoute = new RegExp(`^/api/data/chart/${ownerSlug}/${repoSlug}/?$`)
+const developerDataRoute = new RegExp(`^/api/data/developer/${ownerSlug}/?$`)
 /** Charts and cards are inert images; only inline data URIs (for avatars) are allowed. */
 const SECURITY = {
   'X-Content-Type-Options': 'nosniff',
   'Content-Security-Policy': "default-src 'none'; img-src data:; style-src 'unsafe-inline'; sandbox",
+  'Access-Control-Allow-Origin': '*',
+}
+/** Structured JSON endpoints are CORS-open data responses. */
+const DATA_SECURITY = {
+  'X-Content-Type-Options': 'nosniff',
   'Access-Control-Allow-Origin': '*',
 }
 /** The builder needs inline style and script plus Cloudflare's analytics beacon. */
@@ -93,11 +112,118 @@ function png(body: Uint8Array, status = 200, error = false, cache = 'MISS'): Res
   return new Response(body as BodyInit, { status, headers: imageHeaders('image/png', error, cache) })
 }
 
+/** Structured JSON data response with the shared edge cache and status contract. */
+function jsonData(body: unknown, status = 200, error = false, cache = 'MISS', head = false, extraHeaders: Record<string, string> = {}): Response {
+  const maxAge = error ? 60 : 1800
+  return new Response(head ? null : JSON.stringify(body), {
+    status,
+    headers: {
+      ...DATA_SECURITY,
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': `public, max-age=60, s-maxage=${maxAge}`,
+      'CDN-Cache-Control': `max-age=${maxAge}`,
+      'X-Chart-Status': error ? 'error' : 'ok',
+      'X-Cache': cache,
+      Vary: 'Accept-Encoding',
+      ...extraHeaders,
+    },
+  })
+}
+
+/** Format a ChartError as a REST JSON error response with semantic HTTP status. */
+function jsonError(url: URL, error: ChartError, head = false, extraHeaders: Record<string, string> = {}): Response {
+  const { status, body } = buildErrorData(error, url.searchParams.get('lang'))
+  return jsonData(body, status, true, 'MISS', head, extraHeaders)
+}
+
 /** A stored copy carries the X-Cache it was written with, so restamp it on the way out. */
-function cacheHit(response: Response): Response {
-  const hit = new Response(response.body, response)
+function cacheHit(response: Response, head = false): Response {
+  const hit = new Response(head ? null : response.body, response)
   hit.headers.set('X-Cache', 'HIT')
   return hit
+}
+
+/** Handle structured JSON data endpoints under /api/data/*. */
+async function handleDataRequest(request: Request, url: URL): Promise<Response> {
+  if (request.method === 'OPTIONS') {
+    return new Response(null, {
+      status: 204,
+      headers: {
+        ...DATA_SECURITY,
+        'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
+        'Access-Control-Max-Age': '86400',
+      },
+    })
+  }
+  const isHead = request.method === 'HEAD'
+  if (request.method !== 'GET' && !isHead) {
+    return jsonError(url, new ChartError('dataMethodNotAllowed'), false, { Allow: 'GET, HEAD, OPTIONS' })
+  }
+  const chartMatch = chartDataRoute.exec(url.pathname)
+  const devMatch = chartMatch ? null : developerDataRoute.exec(url.pathname)
+  if (!chartMatch && !devMatch) {
+    return jsonError(url, new ChartError('invalidDataUrl'), isHead)
+  }
+
+  let chartOptions: ReturnType<typeof parseChartDataOptions> | undefined
+  let devOptions: ReturnType<typeof parseDeveloperDataOptions> | undefined
+  try {
+    if (chartMatch) chartOptions = parseChartDataOptions(url)
+    else devOptions = parseDeveloperDataOptions(url)
+  } catch (cause) {
+    const error = cause instanceof ChartError ? cause : new ChartError('renderFailed')
+    return jsonError(url, error, isHead)
+  }
+
+  const cacheKey = new Request(url.toString(), { method: 'GET' })
+  const staleUrl = new URL(url)
+  staleUrl.searchParams.set('_stale', '1')
+  const staleKey = new Request(staleUrl.toString(), { method: 'GET' })
+
+  const cached = await caches.default.match(cacheKey)
+  if (cached) return cacheHit(cached, isHead)
+
+  try {
+    const fetchedAt = new Date().toISOString()
+    let payload: unknown
+    let dataStale = false
+    if (chartMatch && chartOptions) {
+      const pkg = await loadPackageData(`${chartMatch[1]}/${chartMatch[2]}`)
+      const localized = pkg.type ? (await loadLocalizedMeta([pkg])).get(pkg.name) : undefined
+      payload = buildChartData(pkg, chartOptions, url.origin, url.toString(), fetchedAt, localized)
+      dataStale = pkg.stale
+    } else if (devMatch && devOptions) {
+      const dev = await loadDeveloperData(devMatch[1]!, devOptions.types)
+      const localized = await loadLocalizedMeta(dev.packages)
+      payload = buildDeveloperData(dev, devOptions, url.origin, url.toString(), fetchedAt, localized)
+    }
+    const response = jsonData(payload, 200, false, 'MISS', false, {
+      'X-Fetched-At': fetchedAt,
+      ...(dataStale ? { 'X-Data-Stale': 'true' } : {}),
+    })
+    const staleCopy = response.clone()
+    staleCopy.headers.set('Cache-Control', 'public, max-age=60, s-maxage=86400')
+    staleCopy.headers.set('CDN-Cache-Control', 'max-age=86400')
+    waitUntil(caches.default.put(cacheKey, response.clone()))
+    waitUntil(caches.default.put(staleKey, staleCopy))
+    return isHead ? new Response(null, response) : response
+  } catch (cause) {
+    const error = cause instanceof ChartError ? cause : new ChartError('renderFailed')
+    if (isUpstreamError(error.code)) {
+      const previous = await caches.default.match(staleKey)
+      const fetchedAt = previous ? Date.parse(previous.headers.get('X-Fetched-At') || '') : NaN
+      if (previous && Date.now() - fetchedAt < 86_400_000) {
+        const stale = new Response(isHead ? null : previous.body, previous)
+        stale.headers.set('X-Chart-Status', 'stale')
+        stale.headers.set('X-Cache', 'STALE')
+        stale.headers.set('Cache-Control', 'public, max-age=60, s-maxage=60')
+        stale.headers.set('CDN-Cache-Control', 'max-age=60')
+        return stale
+      }
+    }
+    if (!(cause instanceof ChartError)) console.error('Structured data generation failed', cause)
+    return jsonError(url, error, isHead)
+  }
 }
 
 /** Builder page; HEAD still answers with the same headers and no body. */
@@ -160,6 +286,8 @@ export default {
     const asset = docsAssets[url.pathname]
     // Assets are rebuilt on every deploy, so they are cached for an hour only.
     if (asset) return document(request, asset.type, asset.body, DOCS_SECURITY, 3600)
+    // Structured JSON data routes answer with semantic REST status codes.
+    if (url.pathname === '/api/data' || url.pathname.startsWith('/api/data/')) return handleDataRequest(request, url)
     // Only GET and HEAD are meaningful; anything else renders a visible error.
     if (request.method !== 'GET' && request.method !== 'HEAD') {
       return isPng ? pngError(url, new ChartError('methodNotAllowed')) : svg(errorChart(url, new ChartError('methodNotAllowed')), 200, true)

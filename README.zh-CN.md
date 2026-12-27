@@ -32,6 +32,8 @@ GET /api/chart/{owner}/{repo}
 GET /api/png/chart/{owner}/{repo}
 GET /api/developer/{owner}
 GET /api/png/developer/{owner}
+GET /api/data/chart/{owner}/{repo}
+GET /api/data/developer/{owner}
 ```
 
 `/api/chart/{owner}/{repo}` 始终返回一份自包含的 `image/svg+xml` 文档，输入错误与上游错误也是如此，这样错误会直接显示出来，而不是在 GitHub README 里变成一张破图。成功图表缓存 30 分钟，错误图表缓存 1 分钟。上游故障期间，最近一次成功的图表最多可继续提供 24 小时，并带 `X-Chart-Status: stale` 与 `X-Cache: STALE`；其他情况 `X-Chart-Status` 为 `ok` 或 `error`。
@@ -84,6 +86,30 @@ GET /api/png/developer/{owner}
 | `updated` | `true`、`false`；显示上游数据最后更新时间                                                 | `true`                     |
 | `lang`    | `en`、`zh`、`auto`                                                                        | `auto`                     |
 
+### 结构化 JSON 数据接口
+
+`/api/data/chart/{owner}/{repo}` 与 `/api/data/developer/{owner}` 为第三方开发者提供与图表和开发者卡片同源的完整结构化 JSON 数据，适用于自建仪表盘、组件、机器人或自定义可视化。
+
+与图片接口不同，JSON 数据接口遵循标准 REST HTTP 状态码语义（`200`、`400`、`404`、`405`、`502`、`503`），出错时返回包含机器可读错误码与中英文双语文案的结构化错误体（`{ schema, error: { code, status, message, hint, localized: { en, zh }, params? } }`），支持 `HEAD` 与 `OPTIONS` CORS 预检，并复用相同的 30 分钟边缘缓存与上游故障 24 小时陈旧兜底策略（`X-Chart-Status: stale`、`X-Cache: STALE`）。
+
+**`GET /api/data/chart/{owner}/{repo}`** 返回单包完整元数据（含来自思源官方集市目录的双语 `displayNames` 与 `descriptions`）、当前快照指标（下载量、24h 增量、含五星分布的评分信息）、所选时间窗口的区间统计分析（`start`、`end`、`delta`、`deltaPercent`、`min`、`max`、`averagePerDay`、`spanDays`）、`sparklines`、`links`，以及完整时间序列 `series`（Unix 毫秒时间戳、ISO-8601 UTC 时间字符串、起始边界延续标记 `synthetic`、各指标数值与五星评分分布 `ratingDistribution`）。
+
+| 参数           | 取值                                                           | 默认值                     |
+| -------------- | -------------------------------------------------------------- | -------------------------- |
+| `metrics`      | 逗号分隔的 `downloads`、`rating`、`ratings`                    | `downloads,rating,ratings` |
+| `range`        | `30d`、`90d`、`1y`、`all`                                      | `all`                      |
+| `start`、`end` | UTC 日期，格式 `YYYY-MM-DD`；至少传一个即可，与 `range` 二选一 | —                          |
+| `lang`         | `en`、`zh`、`auto`（控制错误响应顶层文案语言）                 | `auto`                     |
+
+**`GET /api/data/developer/{owner}`** 返回开发者 GitHub 身份信息、全部集市作者别名、汇总统计 `summary`（总下载量、24h 增量、加权平均评分及聚合五星分布、`topPackage` 等）、分类型统计 `categories`（`counts`、`allCounts` 及带占比与评分的 `breakdown`），以及全部作品明细列表 `packages`（含双语 `displayNames`/`descriptions`、`sparklines`、五星分布、下载占比与各包的关联接口链接）。
+
+| 参数    | 取值                                                                 | 默认值      |
+| ------- | -------------------------------------------------------------------- | ----------- |
+| `type`  | 逗号分隔的 `plugins`、`themes`、`widgets`、`icons`、`templates`      | 全部分类    |
+| `sort`  | `downloads`、`rating`、`ratings`、`delta24h`、`updated`、`name`      | `downloads` |
+| `limit` | 1 到 100 之间的整数（仅截断 `packages`；`summary` 仍覆盖全部匹配包） | 返回全部    |
+| `lang`  | `en`、`zh`、`auto`（控制错误响应顶层文案语言）                       | `auto`      |
+
 ### 示例
 
 ```text
@@ -94,13 +120,15 @@ GET /api/png/developer/{owner}
 /api/developer/OWNER?layout=full&limit=5&lang=zh
 /api/developer/OWNER?layout=compact&theme=dark&type=plugins&lang=zh
 /api/png/developer/OWNER?theme=light&lang=zh
+/api/data/chart/OWNER/REPO?range=90d
+/api/data/developer/OWNER?sort=downloads
 ```
 
 SVG 刻意保持静态：没有脚本、外部资源、Cookie 或运行时的浏览器依赖，GitHub 的图片代理可以安全地缓存并渲染它。
 
 ## 接口描述
 
-[`GET /openapi.yaml`](https://siyuan-bazaar-stats-graph.sr1.cc.cd/openapi.yaml) 提供两个图表接口的 OpenAPI 3.1 描述：参数与默认值、状态与缓存响应头、错误语义以及示例。可据此生成客户端或供工具消费；README 只概述其中已文档化的内容。
+[`GET /openapi.yaml`](https://siyuan-bazaar-stats-graph.sr1.cc.cd/openapi.yaml) 提供所有图表、开发者卡片及结构化 JSON 数据接口的 OpenAPI 3.1 描述：参数与默认值、JSON 响应结构、状态与缓存响应头、错误语义以及示例。可据此生成客户端或供工具消费；README 只概述其中已文档化的内容。
 
 [接口文档](https://siyuan-bazaar-stats-graph.sr1.cc.cd/docs) 用 Swagger UI 渲染同一份描述，可填参数并在浏览器里直接调用接口。文档页面及其 Swagger UI 资源都由本 Worker 提供，不从任何第三方加载。
 

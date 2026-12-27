@@ -1,6 +1,6 @@
 /** Query-string validation and history slicing. */
 import { describe, expect, it } from 'vitest'
-import { parseDeveloperOptions, parseOptions, sliceHistory } from '../src/options'
+import { parseChartDataOptions, parseDeveloperDataOptions, parseDeveloperOptions, parseOptions, sliceHistory, sliceHistoryWithBaseline } from '../src/options'
 
 const url = (query = '') => new URL(`https://charts.example/api/chart/owner/repo?${query}`)
 
@@ -174,5 +174,92 @@ describe('developer card parameters', () => {
     'layout=full&layout=compact',
   ])('rejects invalid developer query: %s', (query) => {
     expect(() => parseDeveloperOptions(devUrl(query))).toThrow()
+  })
+})
+
+describe('structured data parameters', () => {
+  const chartDataUrl = (query = '') => new URL(`https://charts.example/api/data/chart/wmy2981/ai-title-siyuan${query ? `?${query}` : ''}`)
+  const devDataUrl = (query = '') => new URL(`https://charts.example/api/data/developer/wmy2981${query ? `?${query}` : ''}`)
+
+  it('defaults chart data requests to all three metrics and range=all', () => {
+    expect(parseChartDataOptions(chartDataUrl())).toEqual({
+      owner: 'wmy2981',
+      repo: 'ai-title-siyuan',
+      fullRepo: 'wmy2981/ai-title-siyuan',
+      metrics: ['downloads', 'rating', 'ratings'],
+      range: 'all',
+      start: undefined,
+      end: undefined,
+      lang: 'auto',
+    })
+    expect(parseChartDataOptions(chartDataUrl('metrics=downloads,rating&start=2026-08-01&end=2026-09-01&lang=zh'))).toEqual({
+      owner: 'wmy2981',
+      repo: 'ai-title-siyuan',
+      fullRepo: 'wmy2981/ai-title-siyuan',
+      metrics: ['downloads', 'rating'],
+      range: 'custom',
+      start: Date.UTC(2026, 7, 1) / 1000,
+      end: Date.UTC(2026, 8, 1) / 1000 + 86399,
+      lang: 'zh',
+    })
+  })
+
+  it.each([
+    'theme=dark',
+    'width=800',
+    'metrics=nope',
+    'range=7d',
+    'range=30d&start=2026-08-01',
+    'start=2026-10-02&end=2026-10-01',
+    'lang=fr',
+    'lang=en&lang=zh',
+  ])('rejects invalid chart data query: %s', (query) => {
+    expect(() => parseChartDataOptions(chartDataUrl(query))).toThrow()
+  })
+
+  it('parses developer data defaults, sort, type filter and optional limit', () => {
+    expect(parseDeveloperDataOptions(devDataUrl())).toEqual({
+      owner: 'wmy2981',
+      types: undefined,
+      sort: 'downloads',
+      limit: undefined,
+      lang: 'auto',
+    })
+    expect(parseDeveloperDataOptions(devDataUrl('type=themes,plugins&sort=delta24h&limit=25&lang=zh'))).toEqual({
+      owner: 'wmy2981',
+      types: ['plugins', 'themes'],
+      sort: 'delta24h',
+      limit: 25,
+      lang: 'zh',
+    })
+  })
+
+  it.each(['layout=compact', 'theme=dark', 'sort=stars', 'type=bad', 'limit=0', 'limit=101', 'limit=abc', 'lang=fr', 'sort=name&sort=rating'])(
+    'rejects invalid developer data query: %s',
+    (query) => {
+      expect(() => parseDeveloperDataOptions(devDataUrl(query))).toThrow()
+    },
+  )
+
+  it('tags synthetic carried-forward baselines in sliceHistoryWithBaseline()', () => {
+    const history = [
+      { t: 10, d: 1 },
+      { t: 20, d: 3 },
+      { t: 30, d: 8 },
+    ]
+    expect(sliceHistoryWithBaseline(history, 25, 35)).toEqual({
+      hasBoundaryBaseline: true,
+      points: [
+        { t: 25, d: 3, synthetic: true },
+        { t: 30, d: 8, synthetic: false },
+      ],
+    })
+    expect(sliceHistoryWithBaseline(history, 20, 35)).toEqual({
+      hasBoundaryBaseline: false,
+      points: [
+        { t: 20, d: 3, synthetic: false },
+        { t: 30, d: 8, synthetic: false },
+      ],
+    })
   })
 })
