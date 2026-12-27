@@ -1,0 +1,45 @@
+{
+    "name": "siyuan-bazaar-stats-demo",
+    "author": "wmy2981",
+    "url": "https://github.com/wmy2981/siyuan-bazaar-stats-graph",
+    "version": "0.1.0",
+    "minAppVersion": "3.1.0",
+    "backends": [
+        "all"
+    ],
+    "frontends": [
+        "all"
+    ],
+    "disabledInPublish": true,
+    "displayName": {
+        "default": "Bazaar Stats Demo",
+        "zh-CN": "集市统计图表演示"
+    },
+    "description": {
+        "default": "Render SiYuan Bazaar package trend charts and developer profile cards in native SiYuan UI using the structured JSON data API.",
+        "zh-CN": "调用结构化 JSON 数据 API，以思源原生样式自行绘制集市包趋势图表与开发者资料卡片的插件示例。"
+    },
+    "readme": {
+        "default": "README.md",
+        "zh-CN": "README.zh-CN.md"
+    },
+    "icon": "icon.png",
+    "preview": "preview.png",
+    "funding": {
+        "custom": [
+            "https://afdian.com/a/wmy2981"
+        ]
+    },
+    "keywords": [
+        "bazaar",
+        "stats",
+        "chart",
+        "developer",
+        "api",
+        "demo",
+        "集市",
+        "统计",
+        "图表",
+        "开发者卡片"
+    ]
+}

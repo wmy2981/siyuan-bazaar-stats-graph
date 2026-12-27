@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>Bazaar Stats Demo Preview</title>
+    <!--PREVIEW_STYLES-->
+    <style>
+        html, body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            background: var(--b3-body-background, #ebecf0);
+            font-family: var(--b3-font-family);
+        }
+
+        body {
+            width: 1024px;
+            height: 768px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+            box-sizing: border-box;
+        }
+
+        .preview-dialog {
+            width: 984px;
+            height: 728px;
+            border-radius: var(--b3-border-radius-b, 12px);
+            border: 1px solid var(--b3-border-color);
+            background: var(--b3-theme-background);
+            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.14);
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        .preview-dialog-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 10px 14px;
+            border-bottom: 1px solid var(--b3-border-color);
+            background: var(--b3-theme-surface);
+            font-size: 14px;
+            font-weight: 600;
+            color: var(--b3-theme-on-background);
+        }
+
+        .preview-dialog-close {
+            width: 16px;
+            height: 16px;
+            color: var(--b3-theme-on-surface-light);
+        }
+
+        .preview-split {
+            display: grid;
+            grid-template-columns: 1.38fr 1fr;
+            gap: 12px;
+        }
+    </style>
+</head>
+<body>
+    <div class="preview-dialog">
+        <div class="preview-dialog-header">
+            <span>集市统计图表演示</span>
+            <svg class="preview-dialog-close" aria-hidden="true"><use xlink:href="#iconClose"></use></svg>
+        </div>
+        <div class="sbs-demo-dialog-root">
+            <div class="sbs-demo-toolbar">
+                <div class="sbs-demo-segmented">
+                    <button type="button" class="sbs-demo-seg-btn sbs-demo-seg-btn--active">包趋势图</button>
+                    <button type="button" class="sbs-demo-seg-btn">开发者卡片</button>
+                </div>
+                <div class="sbs-demo-target-form">
+                    <input type="text" class="b3-text-field sbs-demo-target-input" value="wmy2981/ai-title-siyuan" readonly>
+                    <button type="button" class="b3-button b3-button--text sbs-demo-btn-sm">
+                        <svg class="sbs-demo-btn-icon"><use xlink:href="#iconSearch"></use></svg>
+                        <span>查询</span>
+                    </button>
+                </div>
+                <div class="sbs-demo-toolbar-actions">
+                    <button type="button" class="b3-button b3-button--outline sbs-demo-btn-sm">
+                        <svg class="sbs-demo-btn-icon"><use xlink:href="#iconRefresh"></use></svg>
+                    </button>
+                    <button type="button" class="b3-button b3-button--outline sbs-demo-btn-sm sbs-demo-btn--active">
+                        <svg class="sbs-demo-btn-icon"><use xlink:href="#iconFilter"></use></svg>
+                        <span>参数面板</span>
+                    </button>
+                    <button type="button" class="b3-button b3-button--outline sbs-demo-btn-sm">
+                        <svg class="sbs-demo-btn-icon"><use xlink:href="#iconCopy"></use></svg>
+                    </button>
+                    <button type="button" class="b3-button b3-button--outline sbs-demo-btn-sm">
+                        <svg class="sbs-demo-btn-icon"><use xlink:href="#iconSettings"></use></svg>
+                    </button>
+                </div>
+            </div>
+
+            <div class="sbs-demo-content">
+                <div class="sbs-demo-view">
+                    <section class="sbs-demo-card sbs-demo-pkg-header">
+                        <div class="sbs-demo-pkg-main">
+                            <div class="sbs-demo-pkg-icon">
+                                <svg class="sbs-demo-pkg-icon-fallback"><use xlink:href="#iconPlugin"></use></svg>
+                            </div>
+                            <div class="sbs-demo-pkg-info">
+                                <div class="sbs-demo-pkg-title-row">
+                                    <h3 class="sbs-demo-pkg-name">AI 标题生成</h3>
+                                    <span class="sbs-demo-badge sbs-demo-badge--primary">插件</span>
+                                    <span class="sbs-demo-badge">实时数据 · 118ms</span>
+                                </div>
+                                <div class="sbs-demo-pkg-meta">
+                                    <code class="sbs-demo-code">wmy2981/ai-title-siyuan</code>
+                                    <span class="sbs-demo-dot">·</span>
+                                    <span class="sbs-demo-muted">wmy2981</span>
+                                </div>
+                                <p class="sbs-demo-pkg-desc">根据正文内容一键生成思源文档标题，支持自定义提示词与多模型接口。</p>
+                            </div>
+                        </div>
+                        <div class="sbs-demo-pkg-actions">
+                            <button type="button" class="b3-button b3-button--outline sbs-demo-btn-sm">
+                                <svg class="sbs-demo-btn-icon"><use xlink:href="#iconAccount"></use></svg>
+                                <span>开发者</span>
+                            </button>
+                            <a class="b3-button b3-button--outline sbs-demo-btn-sm">
+                                <svg class="sbs-demo-btn-icon"><use xlink:href="#iconLink"></use></svg>
+                                <span>GitHub</span>
+                            </a>
+                        </div>
+                    </section>
+
+                    <section class="sbs-demo-kpi-grid">
+                        <div class="sbs-demo-card sbs-demo-kpi">
+                            <div class="sbs-demo-kpi-label">累计下载</div>
+                            <div class="sbs-demo-kpi-value-row">
+                                <span class="sbs-demo-kpi-value sbs-demo-color-primary">2,846</span>
+                                <span class="sbs-demo-delta sbs-demo-delta--up">+24 / 24h</span>
+                            </div>
+                        </div>
+                        <div class="sbs-demo-card sbs-demo-kpi">
+                            <div class="sbs-demo-kpi-label">区间增量</div>
+                            <div class="sbs-demo-kpi-value-row">
+                                <span class="sbs-demo-kpi-value">+1,120</span>
+                                <span class="sbs-demo-kpi-sub">+64.9% · 12.4/天</span>
+                            </div>
+                        </div>
+                        <div class="sbs-demo-card sbs-demo-kpi">
+                            <div class="sbs-demo-kpi-label">平均评分</div>
+                            <div class="sbs-demo-kpi-value-row">
+                                <span class="sbs-demo-kpi-value sbs-demo-color-secondary">4.86 ★</span>
+                                <span class="sbs-demo-kpi-sub">36 条评分</span>
+                            </div>
+                        </div>
+                        <div class="sbs-demo-card sbs-demo-kpi">
+                            <div class="sbs-demo-kpi-label">观测记录</div>
+                            <div class="sbs-demo-kpi-value-row">
+                                <span class="sbs-demo-kpi-value">90</span>
+                                <span class="sbs-demo-kpi-sub">90 天 (164 total)</span>
+                            </div>
+                        </div>
+                    </section>
+
+                    <div class="preview-split">
+                        <section class="sbs-demo-card sbs-demo-svg-card">
+                            <div class="sbs-demo-legend">
+                                <div class="sbs-demo-legend-item">
+                                    <span class="sbs-demo-legend-dot" style="background-color: var(--b3-theme-primary);"></span>
+                                    <span class="sbs-demo-legend-label">下载量</span>
+                                    <span class="sbs-demo-legend-val">2,846</span>
+                                </div>
+                                <div class="sbs-demo-legend-item">
+                                    <span class="sbs-demo-legend-dot" style="background-color: var(--b3-theme-secondary);"></span>
+                                    <span class="sbs-demo-legend-label">平均评分</span>
+                                    <span class="sbs-demo-legend-val">4.86 ★</span>
+                                </div>
+                                <div class="sbs-demo-legend-item">
+                                    <span class="sbs-demo-legend-dot" style="background-color: var(--b3-theme-success);"></span>
+                                    <span class="sbs-demo-legend-label">评分人数</span>
+                                    <span class="sbs-demo-legend-val">36</span>
+                                </div>
+                            </div>
+                            <div class="sbs-demo-chart-stage">
+                                <svg class="sbs-demo-chart-svg" viewBox="0 0 540 270" role="img">
+                                    <defs>
+                                        <linearGradient id="previewArea" x1="0" y1="0" x2="0" y2="1">
+                                            <stop offset="0%" stop-color="var(--b3-theme-primary)" stop-opacity="0.24"/>
+                                            <stop offset="100%" stop-color="var(--b3-theme-primary)" stop-opacity="0.02"/>
+                                        </linearGradient>
+                                    </defs>
+                                    <line x1="48" y1="228" x2="492" y2="228" class="sbs-demo-axis-line"/>
+                                    <line x1="48" y1="176" x2="492" y2="176" class="sbs-demo-grid-line"/>
+                                    <line x1="48" y1="124" x2="492" y2="124" class="sbs-demo-grid-line"/>
+                                    <line x1="48" y1="72" x2="492" y2="72" class="sbs-demo-grid-line"/>
+                                    <line x1="48" y1="20" x2="492" y2="20" class="sbs-demo-grid-line"/>
+                                    <text x="42" y="232" text-anchor="end" class="sbs-demo-axis-text">1.6k</text>
+                                    <text x="42" y="180" text-anchor="end" class="sbs-demo-axis-text">2.0k</text>
+                                    <text x="42" y="128" text-anchor="end" class="sbs-demo-axis-text">2.3k</text>
+                                    <text x="42" y="76" text-anchor="end" class="sbs-demo-axis-text">2.6k</text>
+                                    <text x="42" y="24" text-anchor="end" class="sbs-demo-axis-text">3.0k</text>
+                                    <text x="498" y="232" text-anchor="start" class="sbs-demo-axis-text">4.0</text>
+                                    <text x="498" y="128" text-anchor="start" class="sbs-demo-axis-text">4.5</text>
+                                    <text x="498" y="24" text-anchor="start" class="sbs-demo-axis-text">5.0</text>
+                                    <text x="48" y="252" text-anchor="start" class="sbs-demo-axis-text">09-28</text>
+                                    <text x="196" y="252" text-anchor="middle" class="sbs-demo-axis-text">10-28</text>
+                                    <text x="344" y="252" text-anchor="middle" class="sbs-demo-axis-text">11-27</text>
+                                    <text x="492" y="252" text-anchor="end" class="sbs-demo-axis-text">12-27</text>
+                                    <path d="M48,204 L112,186 L176,162 L240,142 L304,116 L368,90 L432,62 L492,38 L492,228 L48,228 Z" fill="url(#previewArea)"/>
+                                    <path d="M48,204 L112,186 L176,162 L240,142 L304,116 L368,90 L432,62 L492,38" fill="none" stroke="var(--b3-theme-primary)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+                                    <path d="M48,74 L112,68 L176,66 M240,56 L304,54 L368,48 L432,48 L492,46" fill="none" stroke="var(--b3-theme-secondary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                                    <path d="M48,196 L112,184 L176,174 L240,152 L304,136 L368,120 L432,102 L492,88" fill="none" stroke="var(--b3-theme-success)" stroke-width="1.8" stroke-dasharray="5 3" stroke-linecap="round"/>
+                                    <line x1="368" y1="20" x2="368" y2="228" class="sbs-demo-crosshair"/>
+                                    <circle cx="368" cy="90" r="4.2" fill="var(--b3-theme-primary)" stroke="var(--b3-theme-background)" stroke-width="2"/>
+                                    <circle cx="368" cy="48" r="4.2" fill="var(--b3-theme-secondary)" stroke="var(--b3-theme-background)" stroke-width="2"/>
+                                    <circle cx="368" cy="120" r="4.2" fill="var(--b3-theme-success)" stroke="var(--b3-theme-background)" stroke-width="2"/>
+                                </svg>
+                                <div class="sbs-demo-tooltip" style="display: block; left: 204px; top: 34px;">
+                                    <div class="sbs-demo-tooltip-date">2026-12-03</div>
+                                    <div class="sbs-demo-tooltip-row">
+                                        <span class="sbs-demo-legend-dot" style="background-color: var(--b3-theme-primary);"></span>
+                                        <span class="sbs-demo-tooltip-name">下载量</span>
+                                        <span class="sbs-demo-tooltip-val">2,518</span>
+                                    </div>
+                                    <div class="sbs-demo-tooltip-row">
+                                        <span class="sbs-demo-legend-dot" style="background-color: var(--b3-theme-secondary);"></span>
+                                        <span class="sbs-demo-tooltip-name">平均评分</span>
+                                        <span class="sbs-demo-tooltip-val">4.85 ★</span>
+                                    </div>
+                                    <div class="sbs-demo-tooltip-row">
+                                        <span class="sbs-demo-legend-dot" style="background-color: var(--b3-theme-success);"></span>
+                                        <span class="sbs-demo-tooltip-name">评分人数</span>
+                                        <span class="sbs-demo-tooltip-val">31</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </section>
+
+                        <section class="sbs-demo-card sbs-demo-pkg-list-card">
+                            <div class="sbs-demo-section-head">
+                                <span class="sbs-demo-section-title">开发者卡片 · @wmy2981</span>
+                                <span class="sbs-demo-muted">共 6 个作品</span>
+                            </div>
+                            <div class="sbs-demo-stacked-bar">
+                                <div class="sbs-demo-stacked-seg" style="width: 72%; background-color: var(--b3-theme-primary);"></div>
+                                <div class="sbs-demo-stacked-seg" style="width: 19%; background-color: var(--b3-theme-secondary);"></div>
+                                <div class="sbs-demo-stacked-seg" style="width: 9%; background-color: var(--b3-theme-success);"></div>
+                            </div>
+                            <div class="sbs-demo-pkg-list">
+                                <div class="b3-list-item sbs-demo-pkg-row">
+                                    <span class="sbs-demo-pkg-rank">#1</span>
+                                    <div class="sbs-demo-pkg-row-body">
+                                        <div class="sbs-demo-pkg-row-title">
+                                            <span class="sbs-demo-pkg-row-name">AI 标题生成</span>
+                                            <span class="sbs-demo-badge">插件</span>
+                                        </div>
+                                        <div class="sbs-demo-pkg-row-desc">wmy2981/ai-title-siyuan</div>
+                                    </div>
+                                    <div class="sbs-demo-pkg-row-metrics" style="min-width: 82px;">
+                                        <div class="sbs-demo-pkg-row-dl"><span class="sbs-demo-pkg-row-num">2,846</span></div>
+                                        <div class="sbs-demo-pkg-row-rating"><span class="sbs-demo-color-secondary">4.86 ★</span></div>
+                                    </div>
+                                </div>
+                                <div class="b3-list-item sbs-demo-pkg-row">
+                                    <span class="sbs-demo-pkg-rank">#2</span>
+                                    <div class="sbs-demo-pkg-row-body">
+                                        <div class="sbs-demo-pkg-row-title">
+                                            <span class="sbs-demo-pkg-row-name">快捷复制增强</span>
+                                            <span class="sbs-demo-badge">插件</span>
+                                        </div>
+                                        <div class="sbs-demo-pkg-row-desc">wmy2981/siyuan-quick-copy</div>
+                                    </div>
+                                    <div class="sbs-demo-pkg-row-metrics" style="min-width: 82px;">
+                                        <div class="sbs-demo-pkg-row-dl"><span class="sbs-demo-pkg-row-num">1,692</span></div>
+                                        <div class="sbs-demo-pkg-row-rating"><span class="sbs-demo-color-secondary">4.91 ★</span></div>
+                                    </div>
+                                </div>
+                                <div class="b3-list-item sbs-demo-pkg-row">
+                                    <span class="sbs-demo-pkg-rank">#3</span>
+                                    <div class="sbs-demo-pkg-row-body">
+                                        <div class="sbs-demo-pkg-row-title">
+                                            <span class="sbs-demo-pkg-row-name">极简阅读主题</span>
+                                            <span class="sbs-demo-badge">主题</span>
+                                        </div>
+                                        <div class="sbs-demo-pkg-row-desc">wmy2981/siyuan-clean-theme</div>
+                                    </div>
+                                    <div class="sbs-demo-pkg-row-metrics" style="min-width: 82px;">
+                                        <div class="sbs-demo-pkg-row-dl"><span class="sbs-demo-pkg-row-num">1,240</span></div>
+                                        <div class="sbs-demo-pkg-row-rating"><span class="sbs-demo-color-secondary">4.78 ★</span></div>
+                                    </div>
+                                </div>
+                            </div>
+                        </section>
+                    </div>
+
+                    <footer class="sbs-demo-footer">
+                        <div class="sbs-demo-footer-group">
+                            <span class="sbs-demo-muted">更新时间: 2026-12-27 10:30</span>
+                            <span class="sbs-demo-dot">·</span>
+                            <span class="sbs-demo-muted">数据源: detail</span>
+                        </div>
+                        <div class="sbs-demo-footer-group">
+                            <span class="sbs-demo-muted">数据来源:</span>
+                            <a class="sbs-demo-link">TCOTC/siyuan-bazaar-stats (CC BY 4.0)</a>
+                        </div>
+                    </footer>
+                </div>
+            </div>
+        </div>
+    </div>
+    <script src="icon.js"></script>
+</body>
+</html>

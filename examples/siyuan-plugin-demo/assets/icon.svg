@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160" width="160" height="160">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#3575f0"/>
+      <stop offset="100%" stop-color="#1e4fc2"/>
+    </linearGradient>
+    <linearGradient id="area" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.03"/>
+    </linearGradient>
+  </defs>
+  <!-- 满版直角背景，不带圆角与透明外边距 -->
+  <rect x="0" y="0" width="160" height="160" fill="url(#bg)"/>
+  <!-- 背景网格辅助线 -->
+  <g stroke="#ffffff" stroke-opacity="0.16" stroke-width="1.5">
+    <line x1="22" y1="42" x2="138" y2="42"/>
+    <line x1="22" y1="74" x2="138" y2="74"/>
+    <line x1="22" y1="106" x2="138" y2="106"/>
+  </g>
+  <!-- 底部卡片条 -->
+  <rect x="22" y="122" width="116" height="16" rx="4" fill="#ffffff" fill-opacity="0.18"/>
+  <rect x="30" y="127" width="44" height="6" rx="3" fill="#ffffff" fill-opacity="0.88"/>
+  <rect x="100" y="127" width="30" height="6" rx="3" fill="#ffbe3d"/>
+  <!-- 面积与主趋势线 -->
+  <path d="M26 102 L56 84 L82 92 L108 56 L134 38 L134 112 L26 112 Z" fill="url(#area)"/>
+  <path d="M26 102 L56 84 L82 92 L108 56 L134 38" fill="none" stroke="#ffffff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- 评分辅助曲线 -->
+  <path d="M26 70 L56 64 L82 60 L108 52 L134 48" fill="none" stroke="#ffbe3d" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="1 0"/>
+  <!-- 趋势节点 -->
+  <circle cx="26" cy="102" r="4.5" fill="#ffffff"/>
+  <circle cx="56" cy="84" r="4.5" fill="#ffffff"/>
+  <circle cx="82" cy="92" r="4.5" fill="#ffffff"/>
+  <circle cx="108" cy="56" r="5" fill="#ffffff"/>
+  <circle cx="134" cy="38" r="6" fill="#ffbe3d" stroke="#ffffff" stroke-width="2.5"/>
+</svg>
