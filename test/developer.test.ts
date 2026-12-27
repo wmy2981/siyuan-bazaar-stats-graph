@@ -197,4 +197,22 @@ describe('developer profile card SVG', () => {
     expect(hidden).not.toContain('data-avatar="true"')
     expect(hidden).not.toContain('M8 1.6L14 4.8')
   })
+
+  it('renders per-language package display names in en, zh and auto modes', () => {
+    const localized: DeveloperProfile = {
+      ...sampleProfile,
+      packages: [{ ...sampleProfile.packages[0]!, displayNames: { en: 'Some Settings', zh: '一些设置' } }],
+    }
+    const en = renderDeveloperCard(localized, { ...baseOptions, lang: 'en' })
+    expect(en).toContain('Some Settings')
+    expect(en).not.toContain('一些设置')
+
+    const zh = renderDeveloperCard(localized, { ...baseOptions, lang: 'zh' })
+    expect(zh).toContain('一些设置')
+    expect(zh).not.toContain('Some Settings')
+
+    const auto = renderDeveloperCard(localized, { ...baseOptions, lang: 'auto' })
+    expect(auto).toContain('Some Settings')
+    expect(auto).toContain('一些设置')
+  })
 })

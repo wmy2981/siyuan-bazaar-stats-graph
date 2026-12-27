@@ -13,7 +13,7 @@ import { renderAutoErrorChart, renderChart, renderErrorChart, type ChartOptions 
 import demoHtml from './demo/demo.html?raw'
 import demoScript from './demo/demo.js?raw'
 import demoStyles from './demo/demo.css?raw'
-import { ChartError, loadAvatar, loadDeveloper, loadPackage } from './data'
+import { ChartError, loadAvatar, loadDeveloper, loadLocalizedNames, loadPackage } from './data'
 import { renderDeveloperCard, type DeveloperCardOptions } from './developer'
 import docsHtml from './docs/swagger.html?raw'
 import docsScript from './docs/swagger.js?raw'
@@ -218,11 +218,25 @@ export default {
           loadDeveloper(devMatch![1]!, options.types),
           needAvatar ? loadAvatar(devMatch![1]!) : Promise.resolve(undefined),
         ])
+        const needTopNames = options.layout === 'full' && !options.hide.includes('packages') && profile.packages.length > 0
+        const localizedNames = needTopNames ? await loadLocalizedNames(profile.packages.slice(0, options.limit)) : undefined
+        const enriched = {
+          ...profile,
+          ...(avatar ? { avatar } : {}),
+          ...(localizedNames
+            ? {
+                packages: profile.packages.map((pkg) => {
+                  const displayNames = localizedNames.get(pkg.name)
+                  return displayNames ? { ...pkg, displayNames } : pkg
+                }),
+              }
+            : {}),
+        }
         const lang: ResolvedLanguage = options.lang === 'zh' ? 'zh' : 'en'
         const renderOptions: DeveloperCardOptions = isPng
           ? { ...options, lang, theme: options.theme === 'dark' ? 'dark' : 'light', transparent: options.theme === 'transparent', squareCard: true }
           : options
-        const card = renderDeveloperCard(avatar ? { ...profile, avatar } : profile, renderOptions)
+        const card = renderDeveloperCard(enriched, renderOptions)
         response = isPng ? png(await svgToPng(card, lang)) : svg(card)
       }
       response.headers.set('X-Fetched-At', new Date().toISOString())

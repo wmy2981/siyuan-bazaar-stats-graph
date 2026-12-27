@@ -11,6 +11,10 @@ import { localizeError, type ErrorCode, type ErrorValues } from './i18n'
 
 /** Official SiYuan bazaar catalog (Qiniu CDN); used only to resolve a name. */
 const INDEX_URL = 'https://bazaar.b3logfile.com/bazaar/index.json'
+/** Official SiYuan version endpoint returning the current bazaar stage hash. */
+const BAZAAR_VERSION_URL = 'https://siyuan-sync.b3logfile.com/apis/siyuan/version?ver=3.8.0'
+/** Official SiYuan bazaar stage catalog base URL (immutable per hash). */
+const BAZAAR_STAGE_URL = 'https://oss.b3logfile.com/bazaar@'
 /** Generated stats site: package name lookup and per-package history. */
 const SUMMARY_URL = 'https://siyuan-bazaar-stats.mytemos.com/data/summary.json'
 /** GitHub Pages mirror of the stats site, tried first for edge latency. */
@@ -32,6 +36,14 @@ const MAX_SNAPSHOT_BYTES = 24 * 1024 * 1024
 const MAX_AVATAR_BYTES = 128 * 1024
 /** Edge cache lifetime for fetched GitHub avatars (24 hours). */
 const AVATAR_CACHE_CONTROL = 'public, max-age=86400'
+/** Edge cache lifetime for the current bazaar stage hash (5 minutes). */
+const BAZAAR_VERSION_CACHE_CONTROL = 'public, max-age=300'
+/** Edge cache lifetime for immutable hash-pinned bazaar stage catalogs (24 hours). */
+const BAZAAR_STAGE_CACHE_CONTROL = 'public, max-age=86400'
+/** Valid git commit hash format returned by the SiYuan version endpoint. */
+const BAZAAR_HASH_PATTERN = /^[a-f0-9]{7,40}$/
+/** CJK range used to detect Chinese-only fallback display names when catalog lookup is unavailable. */
+const CJK_CHARS = /[\u3000-\u9fff\uf900-\ufaff\uff00-\uffef]/
 /** Safe raster MIME types accepted for inline SVG data-URI avatars. */
 const AVATAR_MIME_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp'])
 /**
@@ -128,6 +140,8 @@ export interface PackageHistory {
 export interface DeveloperPackage {
   name: string
   displayName: string
+  /** Optional per-language display names resolved from the official bazaar stage catalog. */
+  displayNames?: { en?: string; zh?: string }
   type?: PackageType
   repo: string
   downloads: number
@@ -434,6 +448,122 @@ export async function loadAvatar(owner: string): Promise<string | undefined> {
     /* caching is best-effort */
   }
   return `data:${mime};base64,${bytesToBase64(bytes)}`
+}
+
+/** Unescape common HTML entities found in SiYuan bazaar manifest strings. */
+function unescapeHtmlEntities(value: string): string {
+  return value
+    .replaceAll('&lt;', '<')
+    .replaceAll('&gt;', '>')
+    .replaceAll('&quot;', '"')
+    .replaceAll('&apos;', "'")
+    .replaceAll('&#39;', "'")
+    .replace(/&#(\d+);/g, (_, code: string) => String.fromCodePoint(Number(code)))
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, hex: string) => String.fromCodePoint(parseInt(hex, 16)))
+    .replaceAll('&amp;', '&')
+}
+
+/** Pick the first non-empty trimmed locale value from a bazaar displayName map. */
+function pickLocale(map: Record<string, unknown>, keys: readonly string[]): string | undefined {
+  for (const key of keys) {
+    const raw = map[key]
+    if (typeof raw === 'string' && raw.trim()) return unescapeHtmlEntities(raw.trim())
+  }
+  return undefined
+}
+
+/** Best-effort cached JSON fetch for optional enrichment sources. */
+async function cachedJson<T>(url: string, cacheControl: string, timeout = 5_000): Promise<T | undefined> {
+  try {
+    const hit = await caches.default.match(url)
+    if (hit) return (await hit.json()) as T
+  } catch {
+    /* fall through to network */
+  }
+  let response: Response
+  try {
+    response = await fetch(url, {
+      signal: AbortSignal.timeout(timeout),
+      headers: { 'User-Agent': 'siyuan-bazaar-stats-graph/1.0', Accept: 'application/json' },
+    })
+  } catch {
+    return undefined
+  }
+  if (!response.ok) return undefined
+  let text: string
+  try {
+    text = await response.text()
+    const parsed = JSON.parse(text) as T
+    try {
+      await caches.default.put(url, new Response(text, { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': cacheControl } }))
+    } catch {
+      /* caching is best-effort */
+    }
+    return parsed
+  } catch {
+    return undefined
+  }
+}
+
+interface BazaarStageFile {
+  repos?: {
+    package?: {
+      name?: string
+      displayName?: string | Record<string, unknown>
+    }
+  }[]
+}
+
+/**
+ * Resolve English and Chinese display names for a set of bazaar packages from
+ * the official SiYuan bazaar stage catalogs.
+ *
+ * `summary.json` flattens `displayName` to a single Chinese-first string, so
+ * this best-effort lookup recovers per-language names (`en_US`/`en`/`default`
+ * for English and `zh_CN`/`zh-CN`/`zh_Hans`/`default` for Chinese). When the
+ * official catalog is unavailable, English falls back to the ASCII package slug
+ * whenever the summary display name contains CJK characters.
+ */
+export async function loadLocalizedNames(packages: readonly DeveloperPackage[]): Promise<Map<string, { en?: string; zh?: string }>> {
+  const result = new Map<string, { en?: string; zh?: string }>()
+  if (!packages.length) return result
+  const wantedNames = new Set(packages.map((pkg) => pkg.name))
+  const typesToFetch = [...new Set(packages.map((pkg) => pkg.type).filter((type): type is PackageType => Boolean(type)))]
+
+  if (typesToFetch.length) {
+    const version = await cachedJson<{ bazaar?: unknown }>(BAZAAR_VERSION_URL, BAZAAR_VERSION_CACHE_CONTROL)
+    const hash = typeof version?.bazaar === 'string' && BAZAAR_HASH_PATTERN.test(version.bazaar) ? version.bazaar : undefined
+    if (hash) {
+      const stages = await Promise.all(
+        typesToFetch.map((type) => cachedJson<BazaarStageFile>(`${BAZAAR_STAGE_URL}${hash}/stage/${type}.json`, BAZAAR_STAGE_CACHE_CONTROL)),
+      )
+      for (const stage of stages) {
+        for (const repo of stage?.repos ?? []) {
+          const pkg = repo.package
+          if (!pkg?.name || !wantedNames.has(pkg.name)) continue
+          const raw = pkg.displayName
+          if (typeof raw === 'string' && raw.trim()) {
+            const clean = unescapeHtmlEntities(raw.trim())
+            result.set(pkg.name, { en: clean, zh: clean })
+          } else if (raw && typeof raw === 'object') {
+            const map = raw as Record<string, unknown>
+            const en = pickLocale(map, ['en_US', 'en-US', 'en', 'default'])
+            const zh = pickLocale(map, ['zh_CN', 'zh-CN', 'zh_Hans', 'zh-Hans', 'zh', 'default'])
+            if (en || zh) result.set(pkg.name, { en, zh })
+          }
+        }
+      }
+    }
+  }
+
+  for (const pkg of packages) {
+    const existing = result.get(pkg.name)
+    const fallbackEn = CJK_CHARS.test(pkg.displayName) ? pkg.name : pkg.displayName
+    const en = existing?.en ?? fallbackEn
+    const zh = existing?.zh ?? pkg.displayName
+    result.set(pkg.name, { en, zh })
+  }
+  return result
 }
 
 /** Depth-first search of the catalog for a record pointing at this repository. */

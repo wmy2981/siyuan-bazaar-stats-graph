@@ -422,6 +422,31 @@ describe('Developer Profile Card Worker', () => {
     expect(fetchedUrls.some((url) => url.includes('github.com/owner.png'))).toBe(false)
   })
 
+  it('matches package display names to the requested card language', async () => {
+    const original = vi.mocked(fetch).getMockImplementation()!
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const url = String(input)
+      if (url.includes('/apis/siyuan/version')) return Response.json({ bazaar: '0123456789abcdef' })
+      if (url.endsWith('/bazaar@0123456789abcdef/stage/plugins.json')) {
+        return Response.json({
+          repos: [{ package: { name: 'sample', displayName: { default: 'English Sample', 'zh-CN': '中文示例插件' } } }],
+        })
+      }
+      return original(input, init)
+    })
+    try {
+      const en = await (await worker.fetch(new Request('https://charts.test/api/developer/owner?lang=en'))).text()
+      expect(en).toContain('English Sample')
+      expect(en).not.toContain('中文示例插件')
+
+      const zh = await (await worker.fetch(new Request('https://charts.test/api/developer/owner?lang=zh'))).text()
+      expect(zh).toContain('中文示例插件')
+      expect(zh).not.toContain('English Sample')
+    } finally {
+      vi.mocked(fetch).mockImplementation(original)
+    }
+  })
+
   it('supports compact layout, custom name, theme=transparent and explicit language', async () => {
     const response = await worker.fetch(new Request('https://charts.test/api/developer/owner?layout=compact&name=My%20Profile&theme=transparent&lang=zh'))
     const body = await response.text()

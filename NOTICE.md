@@ -16,7 +16,8 @@ fallback for package charts. Package charts read the abbreviated history keys (`
 newest observation time shown as the update line. Developer profile cards read `summary.json`
 fields (`name`, `displayName`, `type`, `repo`, `downloads`, `downloadDelta24h`, `rating`,
 `ratingCountDelta24h`, and `publishedAt` / `updatedAt`) to aggregate totals, weighted ratings,
-category counts and top packages. No other field is displayed.
+category counts and top packages, plus localized `displayName` entries from the official
+SiYuan bazaar catalog (`stage/<type>.json`) when available. No other field is displayed.
 
 ### Modifications
 

@@ -625,11 +625,12 @@ function renderDeveloperDocument(
       const dotColor: PaletteKey = pkg.type ? TYPE_COLOR_KEY[pkg.type] : 'downloads'
       svg.push(`<g data-package="${escapeXml(pkg.name)}">`)
 
+      const pkgDisplayName = (lang === 'zh' ? pkg.displayNames?.zh : pkg.displayNames?.en) || pkg.displayName
       // Left: rank + type dot + package name
       svg.push(`<text x="${num(rankX)}" y="${num(textY)}" ${paint('muted', 'fill')} font-size="${layout.compact ? 9.5 : 10.5}">${i + 1}</text>`)
       svg.push(`<circle cx="${num(dotX)}" cy="${num(rowMid)}" r="3" ${paint(dotColor, 'fill')}/>`)
       svg.push(
-        `<text x="${num(nameX)}" y="${num(textY)}" ${paint('title', 'fill')} font-size="${rowFont}">${escapeXml(fitText(pkg.displayName, availableNameW, rowFont))}</text>`,
+        `<text x="${num(nameX)}" y="${num(textY)}" ${paint('title', 'fill')} font-size="${rowFont}">${escapeXml(fitText(pkgDisplayName, availableNameW, rowFont))}</text>`,
       )
 
       // Rating column

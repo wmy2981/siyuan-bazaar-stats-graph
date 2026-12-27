@@ -1,6 +1,6 @@
 /** Upstream contract: mirror fallback, snapshot replay and error mapping. */
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ChartError, loadAvatar, loadDeveloper, loadPackage } from '../src/data'
+import { ChartError, loadAvatar, loadDeveloper, loadLocalizedNames, loadPackage } from '../src/data'
 import { localizeError } from '../src/i18n'
 
 const summary = { packages: [{ name: 'sample', repo: 'owner/repo' }] }
@@ -266,5 +266,36 @@ describe('developer data', () => {
     expect(await loadAvatar('badmime')).toBeUndefined()
     expect(await loadAvatar('huge')).toBeUndefined()
     expect(await loadAvatar('missing')).toBeUndefined()
+  })
+
+  it('resolves English and Chinese package display names from official bazaar stage catalogs', async () => {
+    mockFetch({
+      'https://siyuan-sync.b3logfile.com/apis/siyuan/version?ver=3.8.0': () => Response.json({ bazaar: '07c5b6eb31bbda2ce289aba01ac38aebc77aa73f' }),
+      'https://oss.b3logfile.com/bazaar@07c5b6eb31bbda2ce289aba01ac38aebc77aa73f/stage/plugins.json': () =>
+        Response.json({
+          repos: [
+            { package: { name: 'some-settings-siyuan', displayName: { default: 'Some Settings', 'zh-CN': '一些设置' } } },
+            { package: { name: 'encoded-pkg', displayName: { default: 'A &amp; B', zh_CN: '甲 &amp; 乙' } } },
+          ],
+        }),
+    })
+    const names = await loadLocalizedNames([
+      { name: 'some-settings-siyuan', displayName: '一些设置', type: 'plugins', repo: 'wmy2981/some-settings-siyuan', downloads: 385, ratingCount: 2 },
+      { name: 'encoded-pkg', displayName: '甲 & 乙', type: 'plugins', repo: 'wmy2981/encoded-pkg', downloads: 100, ratingCount: 0 },
+    ])
+    expect(names.get('some-settings-siyuan')).toEqual({ en: 'Some Settings', zh: '一些设置' })
+    expect(names.get('encoded-pkg')).toEqual({ en: 'A & B', zh: '甲 & 乙' })
+  })
+
+  it('falls back to the package slug for English when catalog lookup fails on CJK summary names', async () => {
+    mockFetch({
+      'https://siyuan-sync.b3logfile.com/apis/siyuan/version?ver=3.8.0': () => new Response('down', { status: 503 }),
+    })
+    const names = await loadLocalizedNames([
+      { name: 'some-settings-siyuan', displayName: '一些设置', type: 'plugins', repo: 'wmy2981/some-settings-siyuan', downloads: 385, ratingCount: 2 },
+      { name: 'opencode-go-siyuan', displayName: 'OpenCode Go', type: 'plugins', repo: 'wmy2981/opencode-go-siyuan', downloads: 184, ratingCount: 1 },
+    ])
+    expect(names.get('some-settings-siyuan')).toEqual({ en: 'some-settings-siyuan', zh: '一些设置' })
+    expect(names.get('opencode-go-siyuan')).toEqual({ en: 'OpenCode Go', zh: 'OpenCode Go' })
   })
 })
