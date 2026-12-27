@@ -6,7 +6,7 @@
 
 ## Commands
 
-Run from `examples/siyuan-plugin-demo/`:
+Dependencies are installed once from the repository root via `pnpm install` (shared pnpm workspace with `catalog:` for `vite`, `typescript`, and `@types/node`). Run plugin scripts from `examples/siyuan-plugin-demo/` (or from root via `pnpm run demo:check`):
 
 - `pnpm run typecheck`: TypeScript type checking (`tsc --noEmit`).
 - `pnpm run render:icon`: Render `assets/icon.svg` to `assets/icon.png` (160x160, <= 64 KiB).

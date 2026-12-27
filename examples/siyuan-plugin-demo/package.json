@@ -18,13 +18,13 @@
         "render:preview": "node scripts/render-preview.mjs"
     },
     "devDependencies": {
-        "@types/node": "^26.6.12",
+        "@types/node": "catalog:",
         "fflate": "^0.8.4",
         "playwright": "^1.66.1",
         "sass-embedded": "^2.3.0",
         "sharp": "^0.35.6",
         "siyuan": "^1.3.1",
-        "typescript": "^7.1.2",
-        "vite": "^8.4.6"
+        "typescript": "catalog:",
+        "vite": "catalog:"
     }
 }

@@ -145,16 +145,17 @@ No history database is copied or redistributed, and no field beyond those listed
 
 ## Development
 
-Requires Node.js 22.23+ or 24.22+ and the [Cloudflare `cf` CLI](https://developers.cloudflare.com/cf/).
+Requires Node.js 22.23+ or 24.22+, pnpm, and the [Cloudflare `cf` CLI](https://developers.cloudflare.com/cf/).
 
 ```sh
-npm install
-npm run dev          # cf dev
-npm test             # unit and data-contract tests
-npm run typecheck
-npm run build        # cf build
-npm run check        # all local checks
-npm run deploy       # cf deploy, after cf auth login
+pnpm install
+pnpm run dev          # cf dev
+pnpm test             # unit and data-contract tests
+pnpm run typecheck
+pnpm run build        # cf build
+pnpm run check        # all local checks
+pnpm run demo:check   # typecheck, build and verify the SiYuan plugin demo
+pnpm run deploy       # cf deploy, after cf auth login
 ```
 
 ## License and attribution

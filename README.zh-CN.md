@@ -145,16 +145,17 @@ SVG 刻意保持静态：没有脚本、外部资源、Cookie 或运行时的浏
 
 ## 开发
 
-需要 Node.js 22.23+ 或 24.22+，以及 [Cloudflare `cf` CLI](https://developers.cloudflare.com/cf/)。
+需要 Node.js 22.23+ 或 24.22+、pnpm，以及 [Cloudflare `cf` CLI](https://developers.cloudflare.com/cf/)。
 
 ```sh
-npm install
-npm run dev          # cf dev
-npm test             # 单元测试与数据契约测试
-npm run typecheck
-npm run build        # cf build
-npm run check        # 全部本地检查
-npm run deploy       # cf deploy，需先 cf auth login
+pnpm install
+pnpm run dev          # cf dev
+pnpm test             # 单元测试与数据契约测试
+pnpm run typecheck
+pnpm run build        # cf build
+pnpm run check        # 全部本地检查
+pnpm run demo:check   # 校验、构建并检查思源插件示例包
+pnpm run deploy       # cf deploy，需先 cf auth login
 ```
 
 ## 许可与署名

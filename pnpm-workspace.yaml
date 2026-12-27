@@ -1,0 +1,19 @@
+packages:
+  - '.'
+  - 'examples/siyuan-plugin-demo'
+
+catalog:
+  '@types/node': '^26.6.12'
+  typescript: '^7.1.2'
+  vite: '^8.4.6'
+
+overrides:
+  undici: '7.30.1'
+  zod: '4.6.7'
+
+allowBuilds:
+  '@parcel/watcher': true
+  '@scarf/scarf': false
+  esbuild: true
+  sharp: true
+  workerd: true

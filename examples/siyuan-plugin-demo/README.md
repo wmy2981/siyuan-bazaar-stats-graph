@@ -30,10 +30,13 @@ A reference SiYuan Note plugin demonstrating how to consume the structured JSON 
 
 ## Development & Packaging
 
-Requires Node.js >= 24 and pnpm.
+Requires Node.js >= 24 and pnpm (managed via the root pnpm workspace, sharing `vite`, `typescript`, and `@types/node` through `catalog:`).
 
 ```bash
+# Run once from the repository root
 pnpm install
+
+# Then from examples/siyuan-plugin-demo/ (or via pnpm --filter siyuan-bazaar-stats-demo)
 pnpm run render:icon
 pnpm run render:preview
 pnpm run typecheck

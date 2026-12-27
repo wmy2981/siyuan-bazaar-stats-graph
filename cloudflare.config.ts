@@ -1,6 +1,6 @@
 /**
  * Cloudflare project configuration used by the `cf` CLI for local development
- * (`npm run dev`) and for deployment (`npm run deploy`, `cf deploy --prebuilt`).
+ * (`pnpm run dev`) and for deployment (`pnpm run deploy`, `cf deploy --prebuilt`).
  *
  * The values below are part of the production contract: the worker name and the
  * custom domain are baked into README embeds, so they must stay stable.

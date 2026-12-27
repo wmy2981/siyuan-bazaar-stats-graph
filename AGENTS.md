@@ -1,7 +1,7 @@
 # AGENTS.md
 
 - Use `cf`, never Wrangler, for Cloudflare operations. Preserve `cloudflare.config.ts`, including the production domain and log query-string redaction.
-- Use `npm run check` before committing. For prebuilt deployment checks, run `npm run build` before `cf deploy --prebuilt`; `cf build` already writes the worker name, domain and observability settings into the output config.
+- Use `pnpm run check` before committing (and `pnpm run demo:check` when touching `examples/siyuan-plugin-demo`). For prebuilt deployment checks, run `pnpm run build` before `pnpm exec cf deploy --prebuilt`; `cf build` already writes the worker name, domain and observability settings into the output config.
 - Commit messages follow the history in this repository: `type: short imperative description`, no scope, for example `fix: hide broken chart previews`.
 - Upstream timestamps are Unix **seconds**; convert them for SVG rendering. Snapshots are sparse change records, so rating gaps stay disconnected.
 - `TCOTC/siyuan-bazaar-stats` `docs/data-contract.md` freezes the upstream entry URLs, snapshot semantics and `/data/` `schema`; re-read it before changing `src/data.ts`.

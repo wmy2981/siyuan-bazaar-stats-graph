@@ -30,10 +30,13 @@
 
 ## 本地开发与打包
 
-需要 Node.js >= 24 与 pnpm：
+需要 Node.js >= 24 与 pnpm（已纳入根仓库 pnpm workspace，通过 `catalog:` 与主项目共享 `vite`、`typescript`、`@types/node`）：
 
 ```bash
+# 在仓库根目录执行一次安装
 pnpm install
+
+# 在 examples/siyuan-plugin-demo/ 目录执行（或在根目录用 pnpm --filter siyuan-bazaar-stats-demo）
 pnpm run render:icon
 pnpm run render:preview
 pnpm run typecheck
