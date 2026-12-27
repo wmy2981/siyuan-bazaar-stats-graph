@@ -9,17 +9,116 @@ on:
 
 permissions:
   contents: read
+  deployments: read
 
 concurrency:
   group: production
   cancel-in-progress: false
 
 jobs:
-  deploy:
+  check:
     if: >-
       github.repository == 'wmy2981/siyuan-bazaar-stats-graph' &&
       vars.CLOUDFLARE_DEPLOY_ENABLED == 'true' &&
       (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-latest
+    outputs:
+      should_deploy: ${{ steps.detect.outputs.should_deploy }}
+    steps:
+      - uses: actions/checkout@v7
+        if: github.event_name == 'workflow_run'
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 0
+      - name: Verify workflow source commit
+        if: github.event_name == 'workflow_run'
+        run: test "$(git rev-parse HEAD)" = "${{ github.event.workflow_run.head_sha }}"
+      - name: Detect deployable changes
+        id: detect
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+
+          if [ "${GITHUB_EVENT_NAME}" != "workflow_run" ]; then
+            echo "should_deploy=true" >> "${GITHUB_OUTPUT}"
+            echo "Manual workflow_dispatch triggered; proceeding with production deploy." >> "${GITHUB_STEP_SUMMARY}"
+            exit 0
+          fi
+
+          head_sha="${HEAD_SHA}"
+          base_sha=""
+
+          deployments_json="$(gh api "repos/${GITHUB_REPOSITORY}/deployments?environment=production&per_page=10" || echo "[]")"
+          while IFS=$'\t' read -r dep_id dep_sha; do
+            [ -n "${dep_id}" ] || continue
+            state="$(gh api "repos/${GITHUB_REPOSITORY}/deployments/${dep_id}/statuses?per_page=1" --jq '.[0].state // ""' || true)"
+            if [ "${state}" = "success" ] && git cat-file -e "${dep_sha}^{commit}" 2>/dev/null; then
+              base_sha="${dep_sha}"
+              break
+            fi
+          done < <(printf '%s' "${deployments_json}" | jq -r '.[] | "\(.id)\t\(.sha)"')
+
+          if [ -z "${base_sha}" ]; then
+            if git rev-parse --verify "${head_sha}^" >/dev/null 2>&1; then
+              base_sha="$(git rev-parse "${head_sha}^")"
+            else
+              echo "should_deploy=true" >> "${GITHUB_OUTPUT}"
+              echo "No baseline deployment or parent commit found; proceeding with production deploy." >> "${GITHUB_STEP_SUMMARY}"
+              exit 0
+            fi
+          fi
+
+          if [ "${base_sha}" = "${head_sha}" ]; then
+            echo "should_deploy=false" >> "${GITHUB_OUTPUT}"
+            echo "Commit \`${head_sha:0:7}\` is already deployed to production; skipping deploy." >> "${GITHUB_STEP_SUMMARY}"
+            exit 0
+          fi
+
+          mapfile -d '' -t changed_files < <(git -c core.quotepath=false diff --no-renames --name-only -z "${base_sha}" "${head_sha}")
+
+          if [ "${#changed_files[@]}" -eq 0 ]; then
+            echo "should_deploy=false" >> "${GITHUB_OUTPUT}"
+            echo "No file changes between \`${base_sha:0:7}\` and \`${head_sha:0:7}\`; skipping deploy." >> "${GITHUB_STEP_SUMMARY}"
+            exit 0
+          fi
+
+          deploy_files=()
+          for file in "${changed_files[@]}"; do
+            lower="${file,,}"
+            case "${lower}" in
+              examples/* | test/* | tests/* | *.md)
+                ;;
+              *)
+                deploy_files+=("${file}")
+                ;;
+            esac
+          done
+
+          if [ "${#deploy_files[@]}" -eq 0 ]; then
+            echo "should_deploy=false" >> "${GITHUB_OUTPUT}"
+            {
+              echo "Skipping production deploy: only \`examples/\`, \`test(s)/\`, or Markdown (\`*.md\`) files changed between \`${base_sha:0:7}\` and \`${head_sha:0:7}\`."
+              echo ""
+              for file in "${changed_files[@]}"; do
+                echo "- \`${file}\`"
+              done
+            } >> "${GITHUB_STEP_SUMMARY}"
+          else
+            echo "should_deploy=true" >> "${GITHUB_OUTPUT}"
+            {
+              echo "Production deploy required between \`${base_sha:0:7}\` and \`${head_sha:0:7}\`:"
+              echo ""
+              for file in "${deploy_files[@]}"; do
+                echo "- \`${file}\`"
+              done
+            } >> "${GITHUB_STEP_SUMMARY}"
+          fi
+
+  deploy:
+    needs: check
+    if: needs.check.outputs.should_deploy == 'true'
     runs-on: ubuntu-latest
     environment: production
     steps:
