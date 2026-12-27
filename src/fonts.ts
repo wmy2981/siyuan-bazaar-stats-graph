@@ -30,16 +30,24 @@ const TTF_USER_AGENT = 'Mozilla/5.0'
 /** Font files are immutable once published, so the cached copy can live a year. */
 const FONT_CACHE_CONTROL = 'public, max-age=31536000, immutable'
 
+/** Decode basic XML character references inside <text> nodes so font subsetting sees drawn glyphs. */
+function decodeXml(value: string): string {
+  return value.replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&quot;', '"').replaceAll('&apos;', "'").replaceAll('&amp;', '&')
+}
+
 /** Characters the document actually draws, which is exactly what the subset needs. */
 function drawnText(svg: string): string {
   const characters = new Set<string>()
   for (const match of svg.matchAll(/<text[^>]*>([^<]*)<\/text>/g)) {
-    for (const character of match[1]) {
+    for (const character of decodeXml(match[1])) {
       if ((character.codePointAt(0) ?? 0) > 0x1f) characters.add(character)
     }
   }
   return [...characters].sort().join('')
 }
+
+/** Non-Latin CJK characters that Noto Sans alone cannot render (for example package display names). */
+const CJK_GLYPHS = /[\u3000-\u9fff\uf900-\ufaff\uff00-\uffef]/
 
 /**
  * Fetch bytes through the Cache API.
@@ -88,8 +96,9 @@ function fontUrls(css: string): string[] {
  * SVG's system font stack lands on the face that was actually downloaded.
  */
 export async function loadFonts(svg: string, lang: ResolvedLanguage): Promise<{ buffers: Uint8Array[]; family: string }> {
-  const family = FAMILIES[lang]
-  const text = encodeURIComponent(drawnText(svg))
+  const raw = drawnText(svg)
+  const family = lang === 'zh' || CJK_GLYPHS.test(raw) ? FAMILIES.zh : FAMILIES[lang]
+  const text = encodeURIComponent(raw)
   const stylesheet = `https://fonts.googleapis.com/css2?family=${family.replaceAll(' ', '+')}:wght@${WEIGHTS}&text=${text}`
   const cssBytes = await cachedBytes(stylesheet, { 'User-Agent': TTF_USER_AGENT })
   if (!cssBytes) {

@@ -2,7 +2,23 @@
 import { readFileSync } from 'node:fs'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const summary = { packages: [{ name: 'sample', repo: 'owner/repo' }] }
+const summary = {
+  schema: 1,
+  publishedAt: 1790294400,
+  packages: [
+    {
+      name: 'sample',
+      type: 'plugins',
+      repo: 'owner/repo',
+      author: 'owner',
+      displayName: 'Sample Plugin',
+      downloads: 42,
+      downloadDelta24h: 5,
+      rating: { average: 4.5, count: 2, distribution: [0, 0, 0, 1, 1] },
+      ratingCountDelta24h: 1,
+    },
+  ],
+}
 const detail = {
   name: 'sample',
   repo: 'owner/repo',
@@ -355,6 +371,97 @@ describe('PNG Worker', () => {
     expect(response.headers.get('content-type')).toBe('image/png')
     expect(response.headers.get('x-chart-status')).toBe('error')
     expect(lastSvg()).toContain('Invalid chart URL')
+  })
+})
+
+describe('Developer Profile Card Worker', () => {
+  const lastSvg = () => String(vi.mocked(svgToPng).mock.calls.at(-1)?.[0])
+  beforeEach(() => {
+    vi.mocked(caches.default.match).mockClear()
+    vi.mocked(svgToPng).mockClear()
+  })
+
+  it('renders a bilingual self-contained SVG developer card with inline GitHub avatar', async () => {
+    const original = vi.mocked(fetch).getMockImplementation()!
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      if (String(input) === 'https://github.com/owner.png?size=64') {
+        return new Response(new Uint8Array([0x89, 0x50, 0x4e, 0x47]), { headers: { 'Content-Type': 'image/png' } })
+      }
+      return original(input, init)
+    })
+    try {
+      const response = await worker.fetch(new Request('https://charts.test/api/developer/owner'))
+      const body = await response.text()
+      expect(response.headers.get('content-type')).toContain('image/svg+xml')
+      expect(response.headers.get('content-security-policy')).toContain('img-src data:')
+      expect(response.headers.get('x-chart-status')).toBe('ok')
+      expect(response.headers.get('cache-control')).toContain('s-maxage=1800')
+      expect(body).toContain('data-kind="developer"')
+      expect(body).toContain('data-lang="auto"')
+      expect(body).toContain('data-avatar="true" href="data:image/png;base64,iVBORw=="')
+      expect(body).toContain('Sample Plugin')
+      expect(body).toContain('4.50')
+      expect(body).toContain('Last updated: 2026-09-25 00:00:00 UTC')
+      expect(body).toContain('最后更新：2026-09-25 00:00:00 UTC')
+      expect(body).not.toMatch(/<script|\shref\s*=\s*"https?:/)
+    } finally {
+      vi.mocked(fetch).mockImplementation(original)
+    }
+  })
+
+  it('skips fetching the GitHub avatar when hide=avatar is set', async () => {
+    const callsBefore = vi.mocked(fetch).mock.calls.length
+    const response = await worker.fetch(new Request('https://charts.test/api/developer/owner?hide=avatar&lang=en'))
+    const body = await response.text()
+    expect(response.headers.get('x-chart-status')).toBe('ok')
+    expect(body).not.toContain('data-avatar="true"')
+    const fetchedUrls = vi
+      .mocked(fetch)
+      .mock.calls.slice(callsBefore)
+      .map(([input]) => String(input))
+    expect(fetchedUrls.some((url) => url.includes('github.com/owner.png'))).toBe(false)
+  })
+
+  it('supports compact layout, custom name, theme=transparent and explicit language', async () => {
+    const response = await worker.fetch(new Request('https://charts.test/api/developer/owner?layout=compact&name=My%20Profile&theme=transparent&lang=zh'))
+    const body = await response.text()
+    expect(response.headers.get('x-chart-status')).toBe('ok')
+    expect(body).toContain('data-layout="compact"')
+    expect(body).toContain('data-lang="zh"')
+    expect(body).toContain('My Profile')
+    expect(body).not.toContain('data-package=')
+    expect(body).not.toContain('class="dev-card"')
+  })
+
+  it('renders PNG developer cards and rejects theme=auto', async () => {
+    const ok = await worker.fetch(new Request('https://charts.test/api/png/developer/owner?theme=dark&lang=zh'))
+    expect(ok.headers.get('content-type')).toBe('image/png')
+    expect(ok.headers.get('x-chart-status')).toBe('ok')
+    expect(lastSvg()).toContain('data-kind="developer"')
+    expect(lastSvg()).toContain('fill="#0d1117"')
+    expect(lastSvg()).toContain('data-lang="zh"')
+
+    const bad = await worker.fetch(new Request('https://charts.test/api/png/developer/owner?theme=auto&lang=en'))
+    expect(bad.headers.get('content-type')).toBe('image/png')
+    expect(bad.headers.get('x-chart-status')).toBe('error')
+    expect(lastSvg()).toContain('theme=light, theme=dark or theme=transparent')
+  })
+
+  it('returns localized error SVGs for unknown developers, empty type filters and bad params', async () => {
+    for (const [path, en, zh] of [
+      ['/api/developer/nobody', 'Developer not found', '未找到开发者'],
+      ['/api/developer/owner?type=themes', 'No matching packages', '没有匹配的集市包'],
+      ['/api/developer/owner?foo=1', 'Unknown parameter: foo', '未知参数：foo'],
+      ['/api/developer/owner?layout=wide', 'Unknown layout', '未知布局'],
+    ] as const) {
+      const sep = path.includes('?') ? '&' : '?'
+      const enRes = await worker.fetch(new Request(`https://charts.test${path}${sep}lang=en`))
+      expect(enRes.headers.get('x-chart-status')).toBe('error')
+      expect(await enRes.text()).toContain(en)
+      const zhRes = await worker.fetch(new Request(`https://charts.test${path}${sep}lang=zh`))
+      expect(zhRes.headers.get('x-chart-status')).toBe('error')
+      expect(await zhRes.text()).toContain(zh)
+    }
   })
 })
 

@@ -393,3 +393,111 @@ describe('embed snippets', () => {
     expect(styles).toMatch(/\.snippet \.tok-url \{\s*color: var\(--code-string\);/)
   })
 })
+
+describe('developer card mode in demo builder', () => {
+  const svg = () =>
+    new Response('<svg xmlns="http://www.w3.org/2000/svg"></svg>', {
+      headers: { 'Content-Type': 'image/svg+xml', 'X-Chart-Status': 'ok' },
+    })
+
+  it('builds developer card URL and omits height attribute when auto-sized', async () => {
+    const metric = element({ checked: true, value: 'downloads' })
+    const range = element({ checked: true, value: '90d' })
+    const theme = element({ checked: true, value: 'dark' })
+    const chartMode = element({ checked: false, value: 'chart' })
+    const devMode = element({ checked: true, value: 'developer' })
+    const fullLayout = element({ checked: false, value: 'full' })
+    const compactLayout = element({ checked: true, value: 'compact' })
+    const pluginsType = element({ checked: true, value: 'plugins' })
+    const form = element({
+      elements: {
+        area: { checked: false },
+        title: { checked: true },
+        legend: { checked: true },
+        grid: { checked: true },
+        devTitle: { checked: true },
+        devRating: { checked: true },
+        devDelta: { checked: false },
+        devTypesSection: { checked: true },
+        devPackages: { checked: true },
+        devUpdated: { checked: true },
+      },
+    })
+    form.querySelectorAll.mockImplementation((selector) => {
+      if (selector.includes('metrics')) return [metric]
+      if (selector.includes('range')) return [range]
+      if (selector.includes('theme')) return [theme]
+      if (selector.includes('mode')) return [chartMode, devMode]
+      if (selector.includes('layout')) return [fullLayout, compactLayout]
+      if (selector.includes('devTypes')) return [pluginsType]
+      return []
+    })
+    const nodes = Object.fromEntries(
+      [
+        'repo',
+        'repo-error',
+        'date-error',
+        'start',
+        'end',
+        'custom-dates',
+        'dev-owner',
+        'dev-owner-error',
+        'dev-name',
+        'dev-limit',
+        'dev-limit-wrap',
+        'lang',
+        'width',
+        'height',
+        'chart-preview',
+        'preview-empty',
+        'plot-stage',
+        'plot-endpoint',
+        'open-chart',
+        'render-state',
+        'render-label',
+        'live-status',
+        'code-url',
+        'code-html',
+        'code-markdown',
+      ].map((id) => [`#${id}`, element()]),
+    )
+    nodes['#repo'].value = 'wmy2981/ai-title-siyuan'
+    nodes['#dev-owner'].value = 'https://github.com/wmy2981'
+    nodes['#dev-name'].value = 'My Studio'
+    nodes['#dev-limit'].value = '5'
+    nodes['#lang'].value = 'zh'
+    nodes['#width'].value = '540'
+    nodes['#height'].value = ''
+    nodes['#chart-form'] = form
+    const document = {
+      documentElement: element(),
+      querySelector: (selector) => (selector.startsWith('meta') ? element() : nodes[selector] || null),
+      querySelectorAll: () => [],
+      createElement: vi.fn(() => element()),
+      execCommand: vi.fn(() => true),
+    }
+    const fetchMock = vi.fn(async () => svg())
+    vm.runInNewContext(script, {
+      AbortController,
+      Blob,
+      document,
+      Event,
+      fetch: fetchMock,
+      location: { origin: 'https://charts.test' },
+      navigator: { languages: ['en'] },
+      Response,
+      URL,
+      URLSearchParams,
+      window: { matchMedia: () => ({ matches: false, addEventListener: vi.fn() }), addEventListener: vi.fn() },
+      localStorage: { setItem: vi.fn() },
+      setTimeout,
+      clearTimeout,
+    })
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled())
+    const url = nodes['#code-url'].textContent
+    expect(url).toBe('https://charts.test/api/developer/wmy2981?layout=compact&type=plugins&hide=delta&name=My+Studio&theme=dark&lang=zh')
+    expect(nodes['#plot-endpoint'].textContent).toBe('/api/developer/wmy2981')
+    expect(plainText(nodes['#code-html'].innerHTML)).toBe(`<img\n  src="${url}"\n  alt="SiYuan bazaar developer profile for wmy2981"\n  width="540"\n>`)
+    expect(plainText(nodes['#code-markdown'].innerHTML)).toBe(`![SiYuan bazaar developer profile for wmy2981](${url})`)
+  })
+})

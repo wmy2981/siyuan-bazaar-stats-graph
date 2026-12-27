@@ -127,6 +127,19 @@
           <form id="chart-form" class="control-deck" novalidate>
             <div class="control-row">
               <div class="control-label">
+                <span id="mode-label" data-i18n="field.mode">Mode</span>
+                <p data-i18n="field.modeHint">Switch between a single package trend chart and a developer profile card.</p>
+              </div>
+              <div class="control-input">
+                <div class="segmented" role="radiogroup" aria-labelledby="mode-label">
+                  <label class="segment"><input type="radio" name="mode" value="chart" checked /><span data-i18n="mode.chart">Package chart</span></label>
+                  <label class="segment"><input type="radio" name="mode" value="developer" /><span data-i18n="mode.developer">Developer card</span></label>
+                </div>
+              </div>
+            </div>
+
+            <div class="control-row" data-mode-only="chart">
+              <div class="control-label">
                 <label for="repo" data-i18n="field.repo">Repository</label>
                 <p id="repo-hint" data-i18n="field.repoHint">owner/repo or a full GitHub URL</p>
               </div>
@@ -147,7 +160,98 @@
               </div>
             </div>
 
-            <div class="control-row">
+            <div class="control-row" data-mode-only="developer" hidden>
+              <div class="control-label">
+                <label for="dev-owner" data-i18n="field.developer">Developer</label>
+                <p id="dev-owner-hint" data-i18n="field.developerHint">GitHub username or profile URL, plus an optional display name</p>
+              </div>
+              <div class="control-input dev-identity-grid">
+                <div>
+                  <input
+                    id="dev-owner"
+                    name="devOwner"
+                    type="text"
+                    value="wmy2981"
+                    placeholder="owner"
+                    autocomplete="off"
+                    autocapitalize="none"
+                    autocorrect="off"
+                    spellcheck="false"
+                    aria-describedby="dev-owner-hint dev-owner-error"
+                  />
+                  <p id="dev-owner-error" class="field-error" aria-live="polite" hidden></p>
+                </div>
+                <div>
+                  <input
+                    id="dev-name"
+                    name="devName"
+                    type="text"
+                    value=""
+                    maxlength="60"
+                    placeholder="Optional display name"
+                    data-i18n-placeholder="field.displayNamePlaceholder"
+                    autocomplete="off"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div class="control-row" data-mode-only="developer" hidden>
+              <div class="control-label">
+                <span id="layout-label" data-i18n="field.layout">Layout</span>
+                <p data-i18n="field.layoutHint">Full card includes top packages; compact shows summary metrics only.</p>
+              </div>
+              <div class="control-input dev-layout-row">
+                <div class="segmented" role="radiogroup" aria-labelledby="layout-label">
+                  <label class="segment"><input type="radio" name="layout" value="full" checked /><span data-i18n="layout.full">Full</span></label>
+                  <label class="segment"><input type="radio" name="layout" value="compact" /><span data-i18n="layout.compact">Compact</span></label>
+                </div>
+                <label id="dev-limit-wrap" class="number-field">
+                  <span data-i18n="field.limit">Top packages</span>
+                  <span class="number-wrap"
+                    ><input id="dev-limit" name="devLimit" type="number" min="1" max="10" step="1" value="5" inputmode="numeric"
+                  /></span>
+                </label>
+              </div>
+            </div>
+
+            <div class="control-row" data-mode-only="developer" hidden>
+              <div class="control-label">
+                <span id="types-label" data-i18n="field.types">Package types</span>
+                <p data-i18n="field.typesHint">Leave all unchecked to include every category.</p>
+              </div>
+              <div class="control-input" role="group" aria-labelledby="types-label">
+                <div class="metric-options">
+                  <label class="metric-option">
+                    <input type="checkbox" name="devTypes" value="plugins" />
+                    <span class="metric-dot metric-dot-downloads" aria-hidden="true"></span>
+                    <span data-i18n="type.plugins">Plugins</span>
+                  </label>
+                  <label class="metric-option">
+                    <input type="checkbox" name="devTypes" value="themes" />
+                    <span class="metric-dot metric-dot-rating" aria-hidden="true"></span>
+                    <span data-i18n="type.themes">Themes</span>
+                  </label>
+                  <label class="metric-option">
+                    <input type="checkbox" name="devTypes" value="widgets" />
+                    <span class="metric-dot metric-dot-ratings" aria-hidden="true"></span>
+                    <span data-i18n="type.widgets">Widgets</span>
+                  </label>
+                  <label class="metric-option">
+                    <input type="checkbox" name="devTypes" value="icons" />
+                    <span class="metric-dot metric-dot-icons" aria-hidden="true"></span>
+                    <span data-i18n="type.icons">Icons</span>
+                  </label>
+                  <label class="metric-option">
+                    <input type="checkbox" name="devTypes" value="templates" />
+                    <span class="metric-dot metric-dot-templates" aria-hidden="true"></span>
+                    <span data-i18n="type.templates">Templates</span>
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            <div class="control-row" data-mode-only="chart">
               <div class="control-label">
                 <span id="metrics-label" data-i18n="field.metrics">Metrics</span>
                 <p data-i18n="field.metricsHint">Choose one or more. Downloads use the left axis; ratings use the right.</p>
@@ -173,7 +277,7 @@
               </div>
             </div>
 
-            <div class="control-row">
+            <div class="control-row" data-mode-only="chart">
               <div class="control-label">
                 <span id="range-label" data-i18n="field.range">Time range</span>
                 <p data-i18n="field.rangeHint">UTC dates. Leave one empty for an open-ended range.</p>
@@ -213,6 +317,7 @@
                     <label class="segment"><input type="radio" name="theme" value="auto" checked /><span data-i18n="theme.auto">Auto</span></label>
                     <label class="segment"><input type="radio" name="theme" value="light" /><span data-i18n="theme.light">Light</span></label>
                     <label class="segment"><input type="radio" name="theme" value="dark" /><span data-i18n="theme.dark">Dark</span></label>
+                    <label class="segment"><input type="radio" name="theme" value="transparent" /><span data-i18n="theme.transparent">Transparent</span></label>
                   </div>
                 </fieldset>
 
@@ -249,7 +354,7 @@
               </div>
             </div>
 
-            <div class="control-row">
+            <div class="control-row" data-mode-only="chart">
               <div class="control-label">
                 <span data-i18n="field.details">Details</span>
                 <p data-i18n="field.detailsHint">Optional labels and chart marks. Area fill applies to downloads.</p>
@@ -274,6 +379,52 @@
                   <label class="toggle">
                     <span data-i18n="toggle.area">Area fill</span>
                     <input type="checkbox" name="area" checked />
+                    <span class="switch" aria-hidden="true"></span>
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            <div class="control-row" data-mode-only="developer" hidden>
+              <div class="control-label">
+                <span data-i18n="field.sections">Card sections</span>
+                <p data-i18n="field.sectionsHint">Toggle optional sections on the developer card.</p>
+              </div>
+              <div class="control-input">
+                <div class="toggle-grid toggle-grid-dev">
+                  <label class="toggle">
+                    <span data-i18n="toggle.title">Title</span>
+                    <input type="checkbox" name="devTitle" checked />
+                    <span class="switch" aria-hidden="true"></span>
+                  </label>
+                  <label class="toggle">
+                    <span data-i18n="toggle.avatar">Avatar</span>
+                    <input type="checkbox" name="devAvatar" checked />
+                    <span class="switch" aria-hidden="true"></span>
+                  </label>
+                  <label class="toggle">
+                    <span data-i18n="toggle.rating">Rating</span>
+                    <input type="checkbox" name="devRating" checked />
+                    <span class="switch" aria-hidden="true"></span>
+                  </label>
+                  <label class="toggle">
+                    <span data-i18n="toggle.delta">24h delta</span>
+                    <input type="checkbox" name="devDelta" checked />
+                    <span class="switch" aria-hidden="true"></span>
+                  </label>
+                  <label class="toggle">
+                    <span data-i18n="toggle.types">Categories</span>
+                    <input type="checkbox" name="devTypesSection" checked />
+                    <span class="switch" aria-hidden="true"></span>
+                  </label>
+                  <label class="toggle">
+                    <span data-i18n="toggle.packages">Top list</span>
+                    <input type="checkbox" name="devPackages" checked />
+                    <span class="switch" aria-hidden="true"></span>
+                  </label>
+                  <label class="toggle">
+                    <span data-i18n="toggle.updated">Updated</span>
+                    <input type="checkbox" name="devUpdated" checked />
                     <span class="switch" aria-hidden="true"></span>
                   </label>
                 </div>

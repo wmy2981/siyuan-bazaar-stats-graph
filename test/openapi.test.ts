@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { parse } from 'yaml'
-import { queryParameters, parseOptions } from '../src/options'
+import { developerQueryParameters, parseDeveloperOptions, parseOptions, queryParameters } from '../src/options'
 
 const text = readFileSync(new URL('../src/openapi.yaml', import.meta.url), 'utf8')
 const spec = parse(text)
@@ -33,10 +33,15 @@ function parameter(entry: { $ref?: string; name?: string }): Parameter {
   return entry.$ref ? (resolve(entry.$ref) as Parameter) : (entry as Parameter)
 }
 
-const operations = {
+const chartOperations = {
   svg: spec.paths['/api/chart/{owner}/{repo}'].get,
   png: spec.paths['/api/png/chart/{owner}/{repo}'].get,
 }
+const developerOperations = {
+  svg: spec.paths['/api/developer/{owner}'].get,
+  png: spec.paths['/api/png/developer/{owner}'].get,
+}
+const operations = { ...chartOperations, devSvg: developerOperations.svg, devPng: developerOperations.png }
 
 describe('OpenAPI document', () => {
   it('parses as OpenAPI 3.1 with a title, version and production server', () => {
@@ -46,15 +51,25 @@ describe('OpenAPI document', () => {
     expect(spec.servers.map((server: { url: string }) => server.url)).toContain('https://siyuan-bazaar-stats-graph.sr1.cc.cd')
   })
 
-  it('describes both chart endpoints with their media types', () => {
-    expect(Object.keys(spec.paths)).toEqual(['/api/chart/{owner}/{repo}', '/api/png/chart/{owner}/{repo}'])
-    expect(operations.svg.operationId).toBe('renderSvgChart')
-    expect(operations.png.operationId).toBe('renderPngChart')
-    expect(Object.keys(operations.svg.responses['200'].content)).toEqual(['image/svg+xml'])
-    expect(Object.keys(operations.png.responses['200'].content)).toEqual(['image/png'])
+  it('describes all chart and developer card endpoints with their media types', () => {
+    expect(Object.keys(spec.paths)).toEqual([
+      '/api/chart/{owner}/{repo}',
+      '/api/png/chart/{owner}/{repo}',
+      '/api/developer/{owner}',
+      '/api/png/developer/{owner}',
+    ])
+    expect(chartOperations.svg.operationId).toBe('renderSvgChart')
+    expect(chartOperations.png.operationId).toBe('renderPngChart')
+    expect(developerOperations.svg.operationId).toBe('renderSvgDeveloperCard')
+    expect(developerOperations.png.operationId).toBe('renderPngDeveloperCard')
+    expect(Object.keys(chartOperations.svg.responses['200'].content)).toEqual(['image/svg+xml'])
+    expect(Object.keys(chartOperations.png.responses['200'].content)).toEqual(['image/png'])
+    expect(Object.keys(developerOperations.svg.responses['200'].content)).toEqual(['image/svg+xml'])
+    expect(Object.keys(developerOperations.png.responses['200'].content)).toEqual(['image/png'])
     // The image endpoints answer 200 for errors too, so no error status is documented.
-    expect(Object.keys(operations.svg.responses)).toEqual(['200'])
-    expect(Object.keys(operations.png.responses)).toEqual(['200'])
+    for (const op of Object.values(operations) as { responses: Record<string, unknown> }[]) {
+      expect(Object.keys(op.responses)).toEqual(['200'])
+    }
   })
 
   it('documents the status and cache headers the worker sends', () => {
@@ -82,25 +97,44 @@ describe('OpenAPI document', () => {
   })
 
   it('documents exactly the query parameters the endpoints accept', () => {
-    for (const operation of Object.values(operations) as { parameters: { $ref?: string; name?: string }[] }[]) {
+    for (const operation of Object.values(chartOperations) as { parameters: { $ref?: string; name?: string }[] }[]) {
       const documented = operation.parameters
         .map(parameter)
         .filter((entry) => entry.in === 'query')
         .map((entry) => entry.name)
       expect(documented.sort()).toEqual([...queryParameters].sort())
     }
+    for (const operation of Object.values(developerOperations) as { parameters: { $ref?: string; name?: string }[] }[]) {
+      const documented = operation.parameters
+        .map(parameter)
+        .filter((entry) => entry.in === 'query')
+        .map((entry) => entry.name)
+      expect(documented.sort()).toEqual([...developerQueryParameters].sort())
+    }
     expect(
-      operations.svg.parameters
+      chartOperations.svg.parameters
         .map(parameter)
         .filter((entry) => entry.in === 'path')
         .map((entry) => entry.name),
     ).toEqual(['owner', 'repo'])
     expect(
-      operations.png.parameters
+      chartOperations.png.parameters
         .map(parameter)
         .filter((entry) => entry.in === 'path')
         .map((entry) => entry.name),
     ).toEqual(['owner', 'repo'])
+    expect(
+      developerOperations.svg.parameters
+        .map(parameter)
+        .filter((entry) => entry.in === 'path')
+        .map((entry) => entry.name),
+    ).toEqual(['owner'])
+    expect(
+      developerOperations.png.parameters
+        .map(parameter)
+        .filter((entry) => entry.in === 'path')
+        .map((entry) => entry.name),
+    ).toEqual(['owner'])
   })
 
   it('accepts every documented parameter with a value taken from the description', () => {
@@ -123,6 +157,24 @@ describe('OpenAPI document', () => {
       const url = new URL(`https://charts.test/api/chart/owner/repo?${name}=${samples[name]}`)
       expect(() => parseOptions(url)).not.toThrow()
       expect(() => parseOptions(url, true)).not.toThrow()
+    }
+    const devSamples: Record<(typeof developerQueryParameters)[number], string> = {
+      layout: 'compact',
+      type: 'plugins,themes',
+      limit: '3',
+      hide: 'delta',
+      name: 'Sample',
+      theme: 'light',
+      lang: 'zh',
+      width: '540',
+      height: '320',
+      title: 'false',
+      updated: 'false',
+    }
+    for (const name of developerQueryParameters) {
+      const url = new URL(`https://charts.test/api/developer/owner?${name}=${devSamples[name]}`)
+      expect(() => parseDeveloperOptions(url)).not.toThrow()
+      expect(() => parseDeveloperOptions(url, true)).not.toThrow()
     }
   })
 
@@ -203,6 +255,21 @@ describe('OpenAPI document', () => {
       expect(() => parseOptions(new URL(`https://charts.test${route}?${query}`), png)).not.toThrow()
       // A window that ends before it starts would be rejected as well.
       expect(example('start') <= example('end')).toBe(true)
+    }
+    for (const [path, png] of [
+      ['/api/developer/{owner}', false],
+      ['/api/png/developer/{owner}', true],
+    ] as const) {
+      const params: Parameter[] = spec.paths[path].get.parameters.map(parameter)
+      const example = (name: string) => params.find((entry) => entry.name === name)!.example!
+      const query = params
+        .filter((entry) => entry.in === 'query')
+        .map((entry) => [entry.name, entry.schema.default ?? entry.example] as const)
+        .filter(([, value]) => value !== undefined)
+        .map(([name, value]) => `${name}=${value}`)
+        .join('&')
+      const route = path.replace('{owner}', example('owner'))
+      expect(() => parseDeveloperOptions(new URL(`https://charts.test${route}?${query}`), png)).not.toThrow()
     }
   })
 })

@@ -1,6 +1,6 @@
 /** Upstream contract: mirror fallback, snapshot replay and error mapping. */
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ChartError, loadPackage } from '../src/data'
+import { ChartError, loadAvatar, loadDeveloper, loadPackage } from '../src/data'
 import { localizeError } from '../src/i18n'
 
 const summary = { packages: [{ name: 'sample', repo: 'owner/repo' }] }
@@ -158,5 +158,113 @@ describe('package data', () => {
     expect(error.values).toEqual({ status: 503 })
     expect(error.hint).toContain('503')
     expect(localizeError(error.code, error.values, 'zh').hint).toBe('上游状态码 503，请稍后重试。')
+  })
+})
+
+describe('developer data', () => {
+  const richSummary = {
+    schema: 1,
+    publishedAt: 1790294400,
+    updatedAt: 1790294500,
+    packages: [
+      {
+        name: 'alpha-plugin',
+        type: 'plugins',
+        repo: 'DevUser/alpha-plugin',
+        author: 'Dev User',
+        displayName: 'Alpha 插件',
+        downloads: 120,
+        downloadDelta24h: 10,
+        rating: { average: 5, count: 2, distribution: [0, 0, 0, 0, 2] },
+        ratingCountDelta24h: 1,
+      },
+      {
+        name: 'beta-theme',
+        type: 'themes',
+        repo: 'https://github.com/DevUser/beta-theme.git',
+        author: 'Dev User',
+        displayName: 'Beta Theme',
+        downloads: 300,
+        downloadDelta24h: 5,
+        rating: { average: 4, count: 2, distribution: [0, 0, 0, 2, 0] },
+        ratingCountDelta24h: 0,
+      },
+      {
+        name: 'gamma-widget',
+        repo: 'DevUser/gamma-widget',
+        downloads: 50,
+      },
+      {
+        name: 'other-pkg',
+        type: 'plugins',
+        repo: 'someone-else/other-pkg',
+        downloads: 999,
+      },
+    ],
+  }
+
+  it('aggregates downloads, weighted ratings, categories and sorts packages', async () => {
+    mockFetch({
+      'https://github.mytemos.com/siyuan-bazaar-stats/data/summary.json': () => Response.json(richSummary),
+    })
+    const profile = await loadDeveloper('devuser')
+    expect(profile.owner).toBe('DevUser')
+    expect(profile.author).toBe('Dev User')
+    expect(profile.packageCount).toBe(3)
+    expect(profile.ratedPackageCount).toBe(2)
+    expect(profile.totalDownloads).toBe(470)
+    expect(profile.downloadDelta24h).toBe(15)
+    expect(profile.ratingCount).toBe(4)
+    expect(profile.ratingAverage).toBe(4.5)
+    expect(profile.ratingCountDelta24h).toBe(1)
+    expect(profile.typeCounts).toEqual({ plugins: 1, themes: 1 })
+    expect(profile.packages.map((p) => p.name)).toEqual(['beta-theme', 'alpha-plugin', 'gamma-widget'])
+    expect(profile.packages[2]?.displayName).toBe('gamma-widget')
+    expect(profile.lastUpdated).toBe(1790294400 * 1000)
+  })
+
+  it('filters by package type and rejects an empty filtered set', async () => {
+    mockFetch({
+      'https://github.mytemos.com/siyuan-bazaar-stats/data/summary.json': () => Response.json(richSummary),
+    })
+    const themes = await loadDeveloper('devuser', ['themes'])
+    expect(themes.packageCount).toBe(1)
+    expect(themes.totalDownloads).toBe(300)
+    expect(themes.ratingAverage).toBe(4)
+
+    const empty = await loadDeveloper('devuser', ['icons']).catch((cause) => cause as ChartError)
+    expect(empty).toBeInstanceOf(ChartError)
+    expect(empty.code).toBe('noPackagesInType')
+    expect(empty.values).toEqual({ owner: 'DevUser' })
+  })
+
+  it('returns developerNotFound for unknown owners and refuses unknown schema', async () => {
+    mockFetch({
+      'https://github.mytemos.com/siyuan-bazaar-stats/data/summary.json': () => Response.json(richSummary),
+    })
+    const missing = await loadDeveloper('nobody').catch((cause) => cause as ChartError)
+    expect(missing.code).toBe('developerNotFound')
+    expect(missing.values).toEqual({ owner: 'nobody' })
+
+    mockFetch({
+      'https://github.mytemos.com/siyuan-bazaar-stats/data/summary.json': () => Response.json({ ...richSummary, schema: 2 }),
+    })
+    const badSchema = await loadDeveloper('devuser').catch((cause) => cause as ChartError)
+    expect(badSchema.code).toBe('unsupportedSchema')
+  })
+
+  it('fetches and base64-encodes a GitHub avatar and degrades gracefully on failure', async () => {
+    const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47])
+    mockFetch({
+      'https://github.com/devuser.png?size=64': () => new Response(pngBytes, { headers: { 'Content-Type': 'image/png' } }),
+      'https://github.com/badmime.png?size=64': () => new Response('<svg/>', { headers: { 'Content-Type': 'image/svg+xml' } }),
+      'https://github.com/huge.png?size=64': () => new Response(new Uint8Array(200_000), { headers: { 'Content-Type': 'image/png' } }),
+    })
+    const uri = await loadAvatar('DevUser')
+    expect(uri).toBe('data:image/png;base64,iVBORw==')
+    // Non-raster MIME types, oversized payloads and missing users fall back cleanly.
+    expect(await loadAvatar('badmime')).toBeUndefined()
+    expect(await loadAvatar('huge')).toBeUndefined()
+    expect(await loadAvatar('missing')).toBeUndefined()
   })
 })

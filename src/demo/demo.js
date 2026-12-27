@@ -26,9 +26,29 @@
       'hero.note': 'Every chart is one static SVG you can paste straight into a README, with no scripts or keys.',
       'builder.title': 'Build the chart',
       'builder.note': 'The sample parameters are a good starting point.',
+      'field.mode': 'Mode',
+      'field.modeHint': 'Switch between a single package trend chart and a developer profile card.',
+      'mode.chart': 'Package chart',
+      'mode.developer': 'Developer card',
       'field.repo': 'Repository',
       'field.repoHint': 'owner/repo or a full GitHub URL',
       'field.repoError': 'Use a GitHub repository in owner/repo format.',
+      'field.developer': 'Developer',
+      'field.developerHint': 'GitHub username or profile URL, plus an optional display name',
+      'field.developerError': 'Use a valid GitHub username or profile URL.',
+      'field.displayNamePlaceholder': 'Optional display name',
+      'field.layout': 'Layout',
+      'field.layoutHint': 'Full card includes top packages; compact shows summary metrics only.',
+      'layout.full': 'Full',
+      'layout.compact': 'Compact',
+      'field.limit': 'Top packages',
+      'field.types': 'Package types',
+      'field.typesHint': 'Leave all unchecked to include every category.',
+      'type.plugins': 'Plugins',
+      'type.themes': 'Themes',
+      'type.widgets': 'Widgets',
+      'type.icons': 'Icons',
+      'type.templates': 'Templates',
       'field.metrics': 'Metrics',
       'field.metricsHint': 'Choose one or more. Downloads use the left axis; ratings use the right.',
       'metric.downloads': 'Downloads',
@@ -51,6 +71,7 @@
       'theme.auto': 'Auto',
       'theme.light': 'Light',
       'theme.dark': 'Dark',
+      'theme.transparent': 'Transparent',
       'field.language': 'Chart language',
       'lang.auto': 'Auto (browser)',
       'lang.en': 'English',
@@ -58,12 +79,21 @@
       'field.size': 'Size',
       'field.width': 'Width',
       'field.height': 'Height',
+      'field.heightAuto': 'Auto',
       'field.details': 'Details',
       'field.detailsHint': 'Optional labels and chart marks. Area fill applies to downloads.',
+      'field.sections': 'Card sections',
+      'field.sectionsHint': 'Toggle optional sections on the developer card.',
       'toggle.title': 'Title',
+      'toggle.avatar': 'Avatar',
       'toggle.legend': 'Legend',
       'toggle.grid': 'Grid',
       'toggle.area': 'Area fill',
+      'toggle.rating': 'Rating',
+      'toggle.delta': '24h delta',
+      'toggle.types': 'Categories',
+      'toggle.packages': 'Top list',
+      'toggle.updated': 'Updated',
       'preview.title': 'Live preview',
       'preview.rendering': 'Rendering',
       'preview.ready': 'Ready',
@@ -72,6 +102,7 @@
       'preview.staleState': 'Stale data',
       'preview.open': 'Open SVG',
       'preview.waiting': 'Complete the repository to render a chart.',
+      'preview.waitingDeveloper': 'Enter a GitHub username to render a developer card.',
       'preview.dates': 'Fix the dates to render a chart.',
       'preview.error': 'The chart could not be loaded.',
       'preview.caption': "The preview and snippets use this site's chart endpoint.",
@@ -83,6 +114,7 @@
       'action.copied': 'Copied',
       'action.copyFailed': 'Copy failed',
       'alt.chart': 'SiYuan bazaar package trends for {repo}',
+      'alt.developer': 'SiYuan bazaar developer profile for {owner}',
       'footer.note': "Charts are cached for 30 minutes and refresh behind GitHub's image proxy.",
       'footer.data': 'Data from',
       'footer.source': 'GitHub repository',
@@ -110,9 +142,29 @@
       'hero.note': '每张图就是一份静态 SVG，粘进 README 即可显示，无需脚本或密钥。',
       'builder.title': '生成图表',
       'builder.note': '默认参数是一个不错的起点。',
+      'field.mode': '模式',
+      'field.modeHint': '在单包趋势图与开发者个人主页卡片之间切换。',
+      'mode.chart': '单包趋势图',
+      'mode.developer': '开发者卡片',
       'field.repo': '仓库',
       'field.repoHint': 'owner/repo 或完整 GitHub 链接',
       'field.repoError': '请使用 owner/repo 格式的 GitHub 仓库。',
+      'field.developer': '开发者',
+      'field.developerHint': 'GitHub 用户名或主页链接，可附带自定义展示名',
+      'field.developerError': '请输入有效的 GitHub 用户名或主页链接。',
+      'field.displayNamePlaceholder': '可选自定义名称',
+      'field.layout': '布局',
+      'field.layoutHint': '完整卡片包含热门作品榜，紧凑模式仅展示汇总统计。',
+      'layout.full': '完整',
+      'layout.compact': '紧凑',
+      'field.limit': '热门作品数',
+      'field.types': '包分类筛选',
+      'field.typesHint': '不选表示包含全部分类。',
+      'type.plugins': '插件',
+      'type.themes': '主题',
+      'type.widgets': '挂件',
+      'type.icons': '图标',
+      'type.templates': '模板',
       'field.metrics': '指标',
       'field.metricsHint': '可多选。下载量使用左轴，评分使用右轴。',
       'metric.downloads': '下载量',
@@ -135,6 +187,7 @@
       'theme.auto': '跟随系统',
       'theme.light': '浅色',
       'theme.dark': '深色',
+      'theme.transparent': '透明',
       'field.language': '图表语言',
       'lang.auto': '跟随浏览器',
       'lang.en': 'English',
@@ -142,12 +195,21 @@
       'field.size': '尺寸',
       'field.width': '宽度',
       'field.height': '高度',
+      'field.heightAuto': '自动',
       'field.details': '细节',
       'field.detailsHint': '可选标题、图例与图表标记。面积填充仅作用于下载量。',
+      'field.sections': '卡片区块',
+      'field.sectionsHint': '控制开发者卡片上各区块的显示与隐藏。',
       'toggle.title': '标题',
+      'toggle.avatar': '头像',
       'toggle.legend': '图例',
       'toggle.grid': '网格',
       'toggle.area': '面积填充',
+      'toggle.rating': '评分',
+      'toggle.delta': '24h 增量',
+      'toggle.types': '分类分布',
+      'toggle.packages': '热门列表',
+      'toggle.updated': '更新时间',
       'preview.title': '实时预览',
       'preview.rendering': '渲染中',
       'preview.ready': '已就绪',
@@ -156,6 +218,7 @@
       'preview.staleState': '陈旧数据',
       'preview.open': '打开 SVG',
       'preview.waiting': '填写仓库后即可渲染图表。',
+      'preview.waitingDeveloper': '填写 GitHub 用户名后即可渲染开发者卡片。',
       'preview.dates': '请先修正日期范围。',
       'preview.error': '图表加载失败。',
       'preview.caption': '预览与代码使用本站的图表接口。',
@@ -167,6 +230,7 @@
       'action.copied': '已复制',
       'action.copyFailed': '复制失败',
       'alt.chart': '{repo} 的思源集市包趋势',
+      'alt.developer': '{owner} 的思源集市开发者主页卡片',
       'footer.note': '图表缓存 30 分钟，并通过 GitHub 图片代理自动刷新。',
       'footer.data': '数据来自',
       'footer.source': 'GitHub 仓库',
@@ -205,6 +269,15 @@
   const metricInputs = [...form.querySelectorAll('input[name="metrics"]')]
   const rangeInputs = [...form.querySelectorAll('input[name="range"]')]
   const themeInputs = [...form.querySelectorAll('input[name="theme"]')]
+  const modeInputs = [...form.querySelectorAll('input[name="mode"]')]
+  const layoutInputs = [...form.querySelectorAll('input[name="layout"]')]
+  const devTypeInputs = [...form.querySelectorAll('input[name="devTypes"]')]
+  const devOwnerInput = document.querySelector('#dev-owner')
+  const devOwnerError = document.querySelector('#dev-owner-error')
+  const devNameInput = document.querySelector('#dev-name')
+  const devLimitInput = document.querySelector('#dev-limit')
+  const devLimitWrap = document.querySelector('#dev-limit-wrap')
+  const modeRows = [...document.querySelectorAll('[data-mode-only]')]
   const copyButtons = [...document.querySelectorAll('[data-copy-key]')]
   const codeElements = {
     url: document.querySelector('#code-url'),
@@ -212,13 +285,21 @@
     markdown: document.querySelector('#code-markdown'),
   }
   const metricOrder = ['downloads', 'rating', 'ratings']
+  const typeOrder = ['plugins', 'themes', 'widgets', 'icons', 'templates']
   /** Endpoint defaults; a value that matches one is dropped from a shared URL. */
   const defaults = { width: 800, height: 400 }
+  const devDefaults = { width: 540, limit: 5 }
+  const savedSizes = {
+    chart: { width: '800', height: '400' },
+    developer: { width: '540', height: '' },
+  }
 
   /** Mutable UI state: language, theme, debounce timer and the in-flight preview request. */
   let pageLang = detectPageLanguage()
   let pageThemeMode = PAGE_THEME_MODES.includes(document.documentElement.dataset.pageThemeMode) ? document.documentElement.dataset.pageThemeMode : 'auto'
+  let activeMode = 'chart'
   let repoTouched = false
+  let ownerTouched = false
   let updateTimer
   let previewController
   let previewObjectUrl
@@ -468,6 +549,45 @@
     return match ? `${match[1]}/${match[2]}` : null
   }
 
+  /** Accept a GitHub username, @handle or profile URL and return the owner slug. */
+  function normalizeOwner(raw) {
+    let value = String(raw ?? '').trim()
+    if (!value) return null
+    value = value.replace(/^@+/, '')
+    value = value.replace(/^https?:\/\/(?:www\.)?github\.com\//i, '')
+    value = value.replace(/^github\.com\//i, '')
+    value = value.split(/[/?#]/, 1)[0]
+    const match = /^([A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))$/.exec(value)
+    return match ? match[1] : null
+  }
+
+  function currentMode() {
+    return selectedValue(modeInputs) === 'developer' ? 'developer' : 'chart'
+  }
+
+  function syncMode(switched = false) {
+    const mode = currentMode()
+    if (switched && mode !== activeMode) {
+      savedSizes[activeMode] = { width: widthInput.value, height: heightInput.value }
+      activeMode = mode
+      widthInput.value = savedSizes[mode].width
+      heightInput.value = savedSizes[mode].height
+    } else {
+      activeMode = mode
+    }
+    for (const row of modeRows) {
+      row.hidden = row.dataset.modeOnly !== mode
+    }
+    if (heightInput) {
+      heightInput.min = mode === 'developer' ? '140' : '200'
+      heightInput.placeholder = mode === 'developer' ? t('field.heightAuto') : ''
+    }
+    if (devLimitWrap) {
+      devLimitWrap.hidden = selectedValue(layoutInputs) === 'compact'
+    }
+    refreshSwitchThumbs()
+  }
+
   /** Return the checked metrics in a fixed order so the legend never jumps. */
   function selectedMetrics() {
     const selected = new Set(metricInputs.filter((input) => input.checked).map((input) => input.value))
@@ -544,7 +664,7 @@
   }
 
   /** Clear the preview and the snippets until the form yields a valid URL. */
-  function setEmpty(message) {
+  function setEmpty(message, placeholder = '/api/chart/{owner}/{repo}') {
     previewController?.abort()
     if (previewObjectUrl) URL.revokeObjectURL(previewObjectUrl)
     previewObjectUrl = undefined
@@ -556,7 +676,7 @@
     previewEmpty.hidden = false
     openChart.removeAttribute('href')
     openChart.setAttribute('aria-disabled', 'true')
-    plotEndpoint.textContent = '/api/chart/{owner}/{repo}'
+    plotEndpoint.textContent = placeholder
     setRenderState('waiting')
     setSnippets('', '', defaults.width, defaults.height)
   }
@@ -571,7 +691,8 @@
     codeElements.url.textContent = url
     // Raw values: paintTokens() escapes every non-token slice exactly once, so an
     // ampersand in the query string stays a single "&" in the copied snippet.
-    codeElements.html.innerHTML = highlightHtml(`<img\n  src="${url}"\n  alt="${alt}"\n  width="${width}"\n  height="${height}"\n>`)
+    const heightAttr = height ? `\n  height="${height}"` : ''
+    codeElements.html.innerHTML = highlightHtml(`<img\n  src="${url}"\n  alt="${alt}"\n  width="${width}"${heightAttr}\n>`)
     codeElements.markdown.innerHTML = highlightMarkdown(`![${alt}](${url})`)
     for (const button of copyButtons) button.disabled = false
   }
@@ -651,16 +772,54 @@
     return `${location.origin}/api/chart/${path}?${params.toString().replaceAll('%2C', ',')}`
   }
 
+  /** Build the developer profile card URL from the form. */
+  function buildDeveloperUrl(owner) {
+    const layout = selectedValue(layoutInputs) || 'full'
+    const theme = selectedValue(themeInputs)
+    const width = clampInteger(widthInput, devDefaults.width, 320, 1600)
+    const rawHeight = heightInput.value.trim()
+    const height = rawHeight ? clampInteger(heightInput, 320, 140, 1000) : undefined
+    const limit = devLimitInput ? clampInteger(devLimitInput, devDefaults.limit, 1, 10) : devDefaults.limit
+    const selectedTypes = new Set(devTypeInputs.filter((input) => input.checked).map((input) => input.value))
+    const types = typeOrder.filter((item) => selectedTypes.has(item))
+    const hide = []
+    if (form.elements.devAvatar && !form.elements.devAvatar.checked) hide.push('avatar')
+    if (form.elements.devRating && !form.elements.devRating.checked) hide.push('rating')
+    if (form.elements.devDelta && !form.elements.devDelta.checked) hide.push('delta')
+    if (form.elements.devTypesSection && !form.elements.devTypesSection.checked) hide.push('types')
+    if (form.elements.devPackages && !form.elements.devPackages.checked) hide.push('packages')
+    const displayName = devNameInput?.value.trim() || ''
+
+    const params = new URLSearchParams()
+    if (layout !== 'full') params.set('layout', layout)
+    if (types.length) params.set('type', types.join(','))
+    if (layout === 'full' && limit !== devDefaults.limit) params.set('limit', String(limit))
+    if (hide.length) params.set('hide', hide.join(','))
+    if (displayName) params.set('name', displayName)
+    if (theme !== 'auto') params.set('theme', theme)
+    if (width !== devDefaults.width) params.set('width', String(width))
+    if (height !== undefined) params.set('height', String(height))
+    if (form.elements.devTitle && !form.elements.devTitle.checked) params.set('title', 'false')
+    if (form.elements.devUpdated && !form.elements.devUpdated.checked) params.set('updated', 'false')
+    params.set('lang', langSelect.value)
+    return {
+      url: `${location.origin}/api/developer/${encodeURIComponent(owner)}?${params.toString().replaceAll('%2C', ',')}`,
+      width,
+      height,
+    }
+  }
+
   /** Point the preview at a URL and start loading it. */
-  function updatePreview(url, alt, width, height) {
-    plotEndpoint.textContent = `/api/chart/${normalizeRepo(repoInput.value) || '{owner}/{repo}'}`
+  function updatePreview(url, alt, width, height, endpointLabel) {
+    plotEndpoint.textContent = endpointLabel
     openChart.href = url
     openChart.removeAttribute('aria-disabled')
     previewEmpty.hidden = true
     chartPreview.hidden = false
     chartPreview.alt = alt
     chartPreview.width = width
-    chartPreview.height = height
+    if (height) chartPreview.height = height
+    else chartPreview.removeAttribute('height')
     setLoading()
     loadPreview(url)
   }
@@ -702,6 +861,25 @@
    */
   function update() {
     clearTimeout(updateTimer)
+    if (currentMode() === 'developer') {
+      const owner = normalizeOwner(devOwnerInput?.value)
+      const ownerInvalid = ownerTouched && !owner
+      if (devOwnerError) {
+        devOwnerError.hidden = !ownerInvalid
+        devOwnerError.textContent = ownerInvalid ? t('field.developerError') : ''
+      }
+      devOwnerInput?.setAttribute('aria-invalid', String(ownerInvalid))
+      if (!owner) {
+        setEmpty(t('preview.waitingDeveloper'), '/api/developer/{owner}')
+        return
+      }
+      const { url, width, height } = buildDeveloperUrl(owner)
+      const alt = t('alt.developer', { owner })
+      setSnippets(url, alt, width, height)
+      updatePreview(url, alt, width, height, `/api/developer/${owner}`)
+      return
+    }
+
     const repo = normalizeRepo(repoInput.value)
     const repoInvalid = repoTouched && !repo
     repoError.hidden = !repoInvalid
@@ -729,7 +907,7 @@
     const url = buildUrl(repo)
     const alt = t('alt.chart', { repo })
     setSnippets(url, alt, width, height)
-    updatePreview(url, alt, width, height)
+    updatePreview(url, alt, width, height, `/api/chart/${repo}`)
   }
 
   /**
@@ -815,7 +993,11 @@
     if (repoTouched) {
       repoError.textContent = normalizeRepo(repoInput.value) ? '' : t('field.repoError')
     }
+    if (ownerTouched && devOwnerError) {
+      devOwnerError.textContent = normalizeOwner(devOwnerInput?.value) ? '' : t('field.developerError')
+    }
     if (!dateError.hidden) dateError.textContent = t('field.dateError')
+    if (heightInput && currentMode() === 'developer') heightInput.placeholder = t('field.heightAuto')
     // Translated labels change item widths, so re-measure before painting.
     refreshSwitchThumbs()
     update()
@@ -842,18 +1024,41 @@
     update()
   })
 
+  devOwnerInput?.addEventListener('blur', () => {
+    ownerTouched = true
+    const owner = normalizeOwner(devOwnerInput.value)
+    if (owner) devOwnerInput.value = owner
+    update()
+  })
+
+  devLimitInput?.addEventListener('blur', () => {
+    clampNumberInput(devLimitInput, devDefaults.limit, 1, 10)
+    update()
+  })
+
   startInput.addEventListener('blur', () => {
     if (startInput.value && endInput.value && startInput.value > endInput.value) update()
   })
 
   for (const input of [widthInput, heightInput]) {
     input.addEventListener('blur', () => {
-      clampNumberInput(input, input === widthInput ? defaults.width : defaults.height, input === widthInput ? 320 : 200, input === widthInput ? 1600 : 1000)
+      if (currentMode() === 'developer') {
+        if (input === widthInput) clampNumberInput(input, devDefaults.width, 320, 1600)
+        else if (input.value.trim()) clampNumberInput(input, 320, 140, 1000)
+      } else {
+        clampNumberInput(input, input === widthInput ? defaults.width : defaults.height, input === widthInput ? 320 : 200, input === widthInput ? 1600 : 1000)
+      }
       update()
     })
   }
 
   form.addEventListener('input', (event) => {
+    if (event.target.name === 'mode') {
+      syncMode(true)
+      update()
+      return
+    }
+    if (event.target.name === 'layout') syncMode(false)
     if (event.target.name === 'metrics' && !metricInputs.some((input) => input.checked)) {
       event.target.checked = true
       if (!metricsNoticeShown) {
@@ -865,17 +1070,27 @@
     if (event.target.name === 'repo') {
       if (repoTouched) repoError.hidden = Boolean(normalizeRepo(repoInput.value))
     }
+    if (event.target.name === 'devOwner') {
+      if (ownerTouched && devOwnerError) devOwnerError.hidden = Boolean(normalizeOwner(devOwnerInput.value))
+    }
     scheduleUpdate()
   })
 
   form.addEventListener('change', (event) => {
+    if (event.target.name === 'mode') {
+      syncMode(true)
+      update()
+      return
+    }
+    if (event.target.name === 'layout') syncMode(false)
     if (event.target.name === 'range') syncCustomDates()
     scheduleUpdate()
   })
 
   form.addEventListener('submit', (event) => {
     event.preventDefault()
-    repoInput.blur()
+    if (currentMode() === 'developer') devOwnerInput?.blur()
+    else repoInput.blur()
     update()
   })
 
@@ -916,6 +1131,7 @@
   }
 
   setupSwitchGroups()
+  syncMode(false)
   syncCustomDates()
   applyPageTheme(pageThemeMode)
   applyLanguage(pageLang)

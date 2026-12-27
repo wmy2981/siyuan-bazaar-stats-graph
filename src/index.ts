@@ -1,8 +1,9 @@
 /**
  * Worker entry point: serves the chart builder at /, SVG charts at
- * /api/chart/{owner}/{repo}, PNG charts at /api/png/chart/{owner}/{repo}, the
- * OpenAPI description at /openapi.yaml and its Swagger UI at /docs.
- * SVG routes always answer expected errors with SVG; the PNG route answers with
+ * /api/chart/{owner}/{repo}, PNG charts at /api/png/chart/{owner}/{repo},
+ * developer profile cards at /api/developer/{owner} and /api/png/developer/{owner},
+ * the OpenAPI description at /openapi.yaml and its Swagger UI at /docs.
+ * SVG routes always answer expected errors with SVG; PNG routes answer with
  * a rasterised error chart instead.
  */
 import { waitUntil } from 'cloudflare:workers'
@@ -12,23 +13,27 @@ import { renderAutoErrorChart, renderChart, renderErrorChart, type ChartOptions 
 import demoHtml from './demo/demo.html?raw'
 import demoScript from './demo/demo.js?raw'
 import demoStyles from './demo/demo.css?raw'
-import { ChartError, loadPackage } from './data'
+import { ChartError, loadAvatar, loadDeveloper, loadPackage } from './data'
+import { renderDeveloperCard, type DeveloperCardOptions } from './developer'
 import docsHtml from './docs/swagger.html?raw'
 import docsScript from './docs/swagger.js?raw'
 import type { ResolvedLanguage } from './fonts'
 import { localizeError } from './i18n'
 import openapiSpec from './openapi.yaml?raw'
-import { parseOptions, sliceHistory } from './options'
+import { parseDeveloperOptions, parseOptions, sliceHistory } from './options'
 import { svgToPng } from './png'
 
-/** Owner/repo path shape shared by both chart routes; mirrors GitHub's slug rules. */
-const slug = '([A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))/([A-Za-z0-9_.-]{1,100})'
-const svgRoute = new RegExp(`^/api/chart/${slug}/?$`)
-const pngRoute = new RegExp(`^/api/png/chart/${slug}/?$`)
-/** Charts are inert images, so their policy can stay maximally strict. */
+/** Owner and repo path shapes shared by all image routes; mirrors GitHub's slug rules. */
+const ownerSlug = '([A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))'
+const repoSlug = '([A-Za-z0-9_.-]{1,100})'
+const svgRoute = new RegExp(`^/api/chart/${ownerSlug}/${repoSlug}/?$`)
+const pngRoute = new RegExp(`^/api/png/chart/${ownerSlug}/${repoSlug}/?$`)
+const developerSvgRoute = new RegExp(`^/api/developer/${ownerSlug}/?$`)
+const developerPngRoute = new RegExp(`^/api/png/developer/${ownerSlug}/?$`)
+/** Charts and cards are inert images; only inline data URIs (for avatars) are allowed. */
 const SECURITY = {
   'X-Content-Type-Options': 'nosniff',
-  'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+  'Content-Security-Policy': "default-src 'none'; img-src data:; style-src 'unsafe-inline'; sandbox",
   'Access-Control-Allow-Origin': '*',
 }
 /** The builder needs inline style and script plus Cloudflare's analytics beacon. */
@@ -166,9 +171,10 @@ export default {
         headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=3600' },
       })
     // Unknown paths still return an image so an embed fails visibly instead of
-    // blank: SVG for chart-shaped paths, a rasterised error for PNG ones.
-    const match = (isPng ? pngRoute : svgRoute).exec(url.pathname)
-    if (!match) {
+    // blank: SVG for chart/card paths, a rasterised error for PNG ones.
+    const chartMatch = (isPng ? pngRoute : svgRoute).exec(url.pathname)
+    const devMatch = chartMatch ? null : (isPng ? developerPngRoute : developerSvgRoute).exec(url.pathname)
+    if (!chartMatch && !devMatch) {
       return isPng ? pngError(url, new ChartError('invalidChartUrl')) : svg(errorChart(url, new ChartError('invalidChartUrl')), 200, true)
     }
     const cacheKey = new Request(url.toString(), { method: 'GET' })
@@ -176,32 +182,50 @@ export default {
     staleUrl.searchParams.set('_stale', '1')
     const staleKey = new Request(staleUrl.toString(), { method: 'GET' })
     try {
-      const options = parseOptions(url, isPng)
-      const cached = await caches.default.match(cacheKey)
-      if (cached) return cacheHit(cached)
-      const pkg = await loadPackage(`${match[1]}/${match[2]}`)
-      const history = sliceHistory(
-        pkg.history,
-        options.start === undefined ? undefined : options.start * 1000,
-        options.end === undefined ? undefined : options.end * 1000,
-      )
-      if (!history.length) throw new ChartError('noHistoryInRange')
-      // The last-updated line uses the full upstream history, not the sliced
-      // range being rendered and not the time this chart was generated.
-      const lastUpdated = pkg.history.reduce((latest, point) => (Number.isFinite(point.t) && point.t > latest ? point.t : latest), Number.NEGATIVE_INFINITY)
-      // A PNG is frozen at render time, so it cannot follow the reader the way
-      // the auto SVG does: `lang=auto` resolves to English, and the theme — which
-      // parseOptions() already limited to light, dark or transparent — becomes a
-      // fixed palette, with the background card dropped only for transparent. A
-      // fixed card is square, so an image viewer has no corner pixel to tint.
-      const lang: ResolvedLanguage = options.lang === 'zh' ? 'zh' : 'en'
-      const renderOptions: ChartOptions = isPng
-        ? { ...options, lang, theme: options.theme === 'dark' ? 'dark' : 'light', transparent: options.theme === 'transparent', squareCard: true }
-        : options
-      const chart = renderChart(history, { ...renderOptions, lastUpdated: Number.isFinite(lastUpdated) ? lastUpdated : undefined })
-      const response = isPng ? png(await svgToPng(chart, lang)) : svg(chart)
+      let response: Response
+      if (chartMatch) {
+        const options = parseOptions(url, isPng)
+        const cached = await caches.default.match(cacheKey)
+        if (cached) return cacheHit(cached)
+        const pkg = await loadPackage(`${chartMatch[1]}/${chartMatch[2]}`)
+        const history = sliceHistory(
+          pkg.history,
+          options.start === undefined ? undefined : options.start * 1000,
+          options.end === undefined ? undefined : options.end * 1000,
+        )
+        if (!history.length) throw new ChartError('noHistoryInRange')
+        // The last-updated line uses the full upstream history, not the sliced
+        // range being rendered and not the time this chart was generated.
+        const lastUpdated = pkg.history.reduce((latest, point) => (Number.isFinite(point.t) && point.t > latest ? point.t : latest), Number.NEGATIVE_INFINITY)
+        // A PNG is frozen at render time, so it cannot follow the reader the way
+        // the auto SVG does: `lang=auto` resolves to English, and the theme — which
+        // parseOptions() already limited to light, dark or transparent — becomes a
+        // fixed palette, with the background card dropped only for transparent. A
+        // fixed card is square, so an image viewer has no corner pixel to tint.
+        const lang: ResolvedLanguage = options.lang === 'zh' ? 'zh' : 'en'
+        const renderOptions: ChartOptions = isPng
+          ? { ...options, lang, theme: options.theme === 'dark' ? 'dark' : 'light', transparent: options.theme === 'transparent', squareCard: true }
+          : options
+        const chart = renderChart(history, { ...renderOptions, lastUpdated: Number.isFinite(lastUpdated) ? lastUpdated : undefined })
+        response = isPng ? png(await svgToPng(chart, lang)) : svg(chart)
+        if (pkg.stale) response.headers.set('X-Data-Stale', 'true')
+      } else {
+        const options = parseDeveloperOptions(url, isPng)
+        const cached = await caches.default.match(cacheKey)
+        if (cached) return cacheHit(cached)
+        const needAvatar = options.title !== false && !options.hide.includes('avatar')
+        const [profile, avatar] = await Promise.all([
+          loadDeveloper(devMatch![1]!, options.types),
+          needAvatar ? loadAvatar(devMatch![1]!) : Promise.resolve(undefined),
+        ])
+        const lang: ResolvedLanguage = options.lang === 'zh' ? 'zh' : 'en'
+        const renderOptions: DeveloperCardOptions = isPng
+          ? { ...options, lang, theme: options.theme === 'dark' ? 'dark' : 'light', transparent: options.theme === 'transparent', squareCard: true }
+          : options
+        const card = renderDeveloperCard(avatar ? { ...profile, avatar } : profile, renderOptions)
+        response = isPng ? png(await svgToPng(card, lang)) : svg(card)
+      }
       response.headers.set('X-Fetched-At', new Date().toISOString())
-      if (pkg.stale) response.headers.set('X-Data-Stale', 'true')
       const staleCopy = response.clone()
       staleCopy.headers.set('Cache-Control', 'public, max-age=60, s-maxage=86400')
       staleCopy.headers.set('CDN-Cache-Control', 'max-age=86400')

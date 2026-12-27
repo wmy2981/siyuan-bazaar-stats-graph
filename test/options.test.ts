@@ -1,6 +1,6 @@
 /** Query-string validation and history slicing. */
 import { describe, expect, it } from 'vitest'
-import { parseOptions, sliceHistory } from '../src/options'
+import { parseDeveloperOptions, parseOptions, sliceHistory } from '../src/options'
 
 const url = (query = '') => new URL(`https://charts.example/api/chart/owner/repo?${query}`)
 
@@ -101,5 +101,75 @@ describe('history slicing', () => {
       { t: 10, d: 1 },
       { t: 20, d: 3 },
     ])
+  })
+})
+
+describe('developer card parameters', () => {
+  const devUrl = (query = '') => new URL(`https://charts.example/api/developer/wmy2981${query ? `?${query}` : ''}`)
+  const devPngUrl = (query = '') => new URL(`https://charts.example/api/png/developer/wmy2981${query ? `?${query}` : ''}`)
+
+  it('applies safe defaults and parses all supported options', () => {
+    expect(parseDeveloperOptions(devUrl())).toEqual({
+      owner: 'wmy2981',
+      layout: 'full',
+      types: undefined,
+      limit: 5,
+      hide: [],
+      name: undefined,
+      theme: 'auto',
+      lang: 'auto',
+      width: 540,
+      height: undefined,
+      title: true,
+      updated: true,
+    })
+    expect(
+      parseDeveloperOptions(
+        devUrl(
+          'layout=compact&type=themes,plugins,plugins&limit=3&hide=delta,avatar,rating&name=Custom%20Dev&theme=dark&lang=zh&width=600&height=240&title=false&updated=false',
+        ),
+      ),
+    ).toEqual({
+      owner: 'wmy2981',
+      layout: 'compact',
+      types: ['plugins', 'themes'],
+      limit: 3,
+      hide: ['avatar', 'rating', 'delta'],
+      name: 'Custom Dev',
+      theme: 'dark',
+      lang: 'zh',
+      width: 600,
+      height: 240,
+      title: false,
+      updated: false,
+    })
+  })
+
+  it('enforces PNG theme defaults and rejects theme=auto', () => {
+    expect(parseDeveloperOptions(devPngUrl(), true).theme).toBe('light')
+    expect(parseDeveloperOptions(devPngUrl('theme=transparent'), true).theme).toBe('transparent')
+    expect(() => parseDeveloperOptions(devPngUrl('theme=auto'), true)).toThrow()
+  })
+
+  it.each([
+    'foo=bar',
+    'layout=wide',
+    'type=unknown',
+    'limit=0',
+    'limit=11',
+    'limit=abc',
+    'hide=unknown',
+    'name=%20%20',
+    `name=${'a'.repeat(61)}`,
+    'theme=blue',
+    'lang=fr',
+    'width=319',
+    'height=139',
+    'height=1001',
+    'title=yes',
+    'updated=1',
+    'layout=full&layout=compact',
+  ])('rejects invalid developer query: %s', (query) => {
+    expect(() => parseDeveloperOptions(devUrl(query))).toThrow()
   })
 })

@@ -2,29 +2,36 @@
 
 English | [简体中文](./README.zh-CN.md)
 
-Static SVG trend charts for [SiYuan Note](https://github.com/siyuan-note/siyuan) bazaar packages, powered by Cloudflare Workers and the public history from [TCOTC/siyuan-bazaar-stats](https://github.com/TCOTC/siyuan-bazaar-stats).
+Static SVG trend charts and developer profile cards for [SiYuan Note](https://github.com/siyuan-note/siyuan) bazaar packages, powered by Cloudflare Workers and the public history from [TCOTC/siyuan-bazaar-stats](https://github.com/TCOTC/siyuan-bazaar-stats).
 
 _Example chart using live data:_
 
 ![Live chart for wmy2981/ai-title-siyuan](https://siyuan-bazaar-stats-graph.sr1.cc.cd/api/chart/wmy2981/ai-title-siyuan?metrics=downloads&range=90d&area=true)
 
+_Example developer profile card:_
+
+![Developer profile card for wmy2981](https://siyuan-bazaar-stats-graph.sr1.cc.cd/api/developer/wmy2981?limit=5)
+
 ## Chart builder
 
-Open the [interactive chart builder](https://siyuan-bazaar-stats-graph.sr1.cc.cd/) to pick a repository and every chart parameter, preview the SVG live, and copy the chart URL, HTML image tag or README Markdown. Charts default to `lang=auto`, so embeds follow each reader's browser language.
+Open the [interactive chart builder](https://siyuan-bazaar-stats-graph.sr1.cc.cd/) to build either a package trend chart or a developer profile card, preview the SVG live, and copy the image URL, HTML tag or README Markdown. Cards and charts default to `lang=auto`, so embeds follow each reader's browser language.
 
 ## Embed in a README
 
 ```md
 ![Package trends](https://siyuan-bazaar-stats-graph.sr1.cc.cd/api/chart/OWNER/REPO?metrics=downloads,rating,ratings&range=90d)
+![Developer profile](https://siyuan-bazaar-stats-graph.sr1.cc.cd/api/developer/OWNER)
 ```
 
-Replace `OWNER/REPO` with the package's GitHub repository; the service maps it to its bazaar package through the published stats summary, falling back to the official bazaar catalog. No API key is required. Production base URL: `https://siyuan-bazaar-stats-graph.sr1.cc.cd`.
+Replace `OWNER/REPO` with the package's GitHub repository, or `OWNER` with the developer's GitHub username; the service resolves packages through the published stats summary, falling back to the official bazaar catalog for package charts. No API key is required. Production base URL: `https://siyuan-bazaar-stats-graph.sr1.cc.cd`.
 
 ## Endpoint
 
 ```text
 GET /api/chart/{owner}/{repo}
 GET /api/png/chart/{owner}/{repo}
+GET /api/developer/{owner}
+GET /api/png/developer/{owner}
 ```
 
 `/api/chart/{owner}/{repo}` always answers with a self-contained `image/svg+xml` document, including input and upstream errors, so failures stay visible instead of becoming a broken image in a GitHub README. Successful charts are cached for 30 minutes, error charts for one minute. During an upstream outage the latest successful chart may be served for up to 24 hours with `X-Chart-Status: stale` and `X-Cache: STALE`; otherwise `X-Chart-Status` is `ok` or `error`.
@@ -58,6 +65,24 @@ Colours are CSS custom properties in an inline `<style>` element, so the SVG nee
 
 `rating` is the weighted average from 1 to 5, `ratings` the number of ratings. Downloads use the left axis, rating metrics the right; with both rating metrics selected, paired right-axis labels show average / count. Lines follow real observation timestamps, rating gaps stay disconnected, and a range starting after the first observation carries the last known value to the boundary — correct for cumulative metrics.
 
+### Developer card parameters
+
+`/api/developer/{owner}` and `/api/png/developer/{owner}` aggregate every published SiYuan bazaar package owned by `owner` (matched case-insensitively against repository owners in `summary.json`) into a single profile card with their GitHub avatar (inlined as a `data:` URI), total downloads, 24h delta, package count, weighted average rating, category distribution and top packages.
+
+| Parameter | Values                                                                                             | Default                             |
+| --------- | -------------------------------------------------------------------------------------------------- | ----------------------------------- |
+| `layout`  | `full`, `compact`                                                                                  | `full`                              |
+| `type`    | Comma-separated `plugins`, `themes`, `widgets`, `icons`, `templates`                               | All categories                      |
+| `limit`   | Integer from 1 to 10 (top packages in `full` layout)                                               | `5`                                 |
+| `hide`    | Comma-separated `avatar`, `rating`, `delta`, `types`, `packages`                                   | —                                   |
+| `name`    | Custom display name (1 to 60 printable characters)                                                 | GitHub `owner`                      |
+| `theme`   | `light`, `dark`, `auto`, `transparent`; PNG cards take the first two and `transparent`, not `auto` | `auto`, or `light` on the PNG route |
+| `width`   | Integer from 320 to 1600                                                                           | `540`                               |
+| `height`  | Integer from 140 to 1000; auto-sized to content when omitted                                       | Auto                                |
+| `title`   | `true`, `false`                                                                                    | `true`                              |
+| `updated` | `true`, `false`; show the upstream update time                                                     | `true`                              |
+| `lang`    | `en`, `zh`, `auto`                                                                                 | `auto`                              |
+
 ### Examples
 
 ```text
@@ -65,6 +90,9 @@ Colours are CSS custom properties in an inline `<style>` element, so the SVG nee
 /api/chart/OWNER/REPO?metrics=downloads,rating&theme=dark&width=960&height=480
 /api/chart/OWNER/REPO?metrics=rating,ratings&start=2026-08-01&end=2026-10-01&lang=zh
 /api/png/chart/OWNER/REPO?metrics=downloads&range=90d&theme=dark
+/api/developer/OWNER?layout=full&limit=5
+/api/developer/OWNER?layout=compact&theme=dark&type=plugins
+/api/png/developer/OWNER?theme=light&lang=zh
 ```
 
 The SVG is intentionally static: no scripts, external resources, cookies or runtime browser dependencies, so GitHub's image proxy can cache and render it safely.

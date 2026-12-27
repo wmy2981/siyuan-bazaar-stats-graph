@@ -4,8 +4,9 @@
  * Every rejection is a ChartError with a localisable code rather than a TypeError,
  * because the Worker renders those as SVG and a broken embed stays readable.
  */
-import { ChartError } from './data'
+import { ChartError, type PackageType } from './data'
 import type { ChartLanguage, ChartOptions, Metric, Theme } from './chart'
+import type { DeveloperCardOptions, DeveloperHideSection, DeveloperLayout } from './developer'
 
 /** Metrics the metrics parameter accepts, in the order they are drawn and listed. */
 const metrics: Metric[] = ['downloads', 'rating', 'ratings']
@@ -13,12 +14,24 @@ const metrics: Metric[] = ['downloads', 'rating', 'ratings']
 const themes: Theme[] = ['light', 'dark', 'auto', 'transparent']
 /** Range names to day counts; `all` means the whole history and maps to undefined. */
 const ranges: Record<string, number | undefined> = { '30d': 30, '90d': 90, '1y': 365, all: undefined }
+/** Package types accepted by the developer card `type` filter. */
+export const packageTypes: readonly PackageType[] = ['plugins', 'themes', 'widgets', 'icons', 'templates']
+/** Layout modes accepted by the developer card `layout` parameter. */
+export const developerLayouts: readonly DeveloperLayout[] = ['full', 'compact']
+/** Optional sections accepted by the developer card `hide` parameter. */
+export const developerHideSections: readonly DeveloperHideSection[] = ['avatar', 'rating', 'delta', 'types', 'packages']
 
 /**
  * Query parameters the chart endpoints accept. Anything else is an error, so this
  * list is the contract the OpenAPI description documents (src/openapi.yaml).
  */
 export const queryParameters = ['metrics', 'theme', 'lang', 'width', 'height', 'title', 'legend', 'grid', 'area', 'updated', 'range', 'start', 'end'] as const
+
+/**
+ * Query parameters the developer profile card endpoints accept. Anything else is
+ * rejected; src/openapi.yaml mirrors this list.
+ */
+export const developerQueryParameters = ['layout', 'type', 'limit', 'hide', 'name', 'theme', 'lang', 'width', 'height', 'title', 'updated'] as const
 
 /**
  * `png` marks the raster route, which cannot follow the reader: there the theme
@@ -115,4 +128,90 @@ export function sliceHistory<T extends { t: number }>(history: T[], start?: numb
     if (baseline) filtered.unshift({ ...baseline, t: start })
   }
   return filtered
+}
+
+/**
+ * Query-string parsing for the developer profile card endpoints.
+ *
+ * Mirrors parseOptions(): unknown or repeated parameters fail visibly as a
+ * ChartError, and the PNG route rejects `theme=auto` with a `light` default.
+ */
+export function parseDeveloperOptions(url: URL, png = false): DeveloperCardOptions {
+  const allowed = new Set<string>(developerQueryParameters)
+  for (const name of url.searchParams.keys()) if (!allowed.has(name)) throw new ChartError('unknownDeveloperParameter', { name })
+  const one = (name: string) => {
+    const values = url.searchParams.getAll(name)
+    if (values.length > 1) throw new ChartError('repeatedParameter', { name })
+    return values[0]
+  }
+  const layout = one('layout') || 'full'
+  if (!developerLayouts.includes(layout as DeveloperLayout)) throw new ChartError('unknownLayout')
+
+  const typeParam = one('type')
+  let types: PackageType[] | undefined
+  if (typeParam !== undefined && typeParam !== '') {
+    const selected = [...new Set(typeParam.split(',').map((v) => v.trim()))]
+    if (!selected.length || selected.some((v) => !packageTypes.includes(v as PackageType))) throw new ChartError('unknownType')
+    types = packageTypes.filter((value) => selected.includes(value))
+  }
+
+  const hideParam = one('hide')
+  let hide: DeveloperHideSection[] = []
+  if (hideParam !== undefined && hideParam !== '') {
+    const selected = [...new Set(hideParam.split(',').map((v) => v.trim()))]
+    if (!selected.length || selected.some((v) => !developerHideSections.includes(v as DeveloperHideSection))) throw new ChartError('unknownHide')
+    hide = developerHideSections.filter((value) => selected.includes(value))
+  }
+
+  const nameRaw = one('name')
+  let displayName: string | undefined
+  if (nameRaw !== undefined && nameRaw !== '') {
+    const trimmed = nameRaw.trim()
+    if (!trimmed || trimmed.length > 60 || /[\u0000-\u001f\u007f]/.test(trimmed)) throw new ChartError('invalidName')
+    displayName = trimmed
+  }
+
+  const theme = one('theme') || (png ? 'light' : 'auto')
+  if (!themes.includes(theme as Theme)) throw new ChartError('unknownTheme')
+  if (png && theme === 'auto') throw new ChartError('unknownPngTheme')
+  const lang = one('lang') || 'auto'
+  if (lang !== 'en' && lang !== 'zh' && lang !== 'auto') throw new ChartError('unknownLanguage')
+
+  const number = (name: string, fallback: number, min: number, max: number) => {
+    const raw = one(name)
+    if (!raw) return fallback
+    if (!/^\d+$/.test(raw)) throw new ChartError('wholeNumberParameter', { name, min, max })
+    const value = Number(raw)
+    if (value < min || value > max) throw new ChartError('outOfRangeParameter', { name, min, max })
+    return value
+  }
+  const optionalNumber = (name: string, min: number, max: number): number | undefined => {
+    const raw = one(name)
+    if (!raw) return undefined
+    if (!/^\d+$/.test(raw)) throw new ChartError('wholeNumberParameter', { name, min, max })
+    const value = Number(raw)
+    if (value < min || value > max) throw new ChartError('outOfRangeParameter', { name, min, max })
+    return value
+  }
+  const bool = (name: string, fallback: boolean) => {
+    const raw = one(name)
+    if (!raw) return fallback
+    if (raw !== 'true' && raw !== 'false') throw new ChartError('booleanParameter', { name })
+    return raw === 'true'
+  }
+
+  return {
+    owner: url.pathname.split('/').filter(Boolean).at(-1) ?? '',
+    layout: layout as DeveloperLayout,
+    types,
+    limit: number('limit', 5, 1, 10),
+    hide,
+    name: displayName,
+    theme: theme as Theme,
+    lang: lang as ChartLanguage,
+    width: number('width', 540, 320, 1600),
+    height: optionalNumber('height', 140, 1000),
+    title: bool('title', true),
+    updated: bool('updated', true),
+  }
 }

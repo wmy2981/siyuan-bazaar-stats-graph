@@ -24,12 +24,16 @@ export const ERRORS = {
     zh: { message: '请求方法不允许', hint: '请使用 GET 请求此 SVG 接口。' },
   },
   invalidChartUrl: {
-    en: { message: 'Invalid chart URL', hint: 'Use /api/chart/{owner}/{repo} or /api/png/chart/{owner}/{repo}?metrics=downloads,rating,ratings' },
-    zh: { message: '图表链接无效', hint: '请使用 /api/chart/{owner}/{repo} 或 /api/png/chart/{owner}/{repo}?metrics=downloads,rating,ratings。' },
+    en: { message: 'Invalid chart URL', hint: 'Use /api/chart/{owner}/{repo}, /api/developer/{owner}, or their /api/png/ equivalents.' },
+    zh: { message: '图表链接无效', hint: '请使用 /api/chart/{owner}/{repo}、/api/developer/{owner} 或对应的 /api/png/ 接口。' },
   },
   unknownParameter: {
     en: { message: 'Unknown parameter: {{name}}', hint: 'Use metrics, theme, width, height, range, start, end, lang, title, legend, grid, area or updated.' },
     zh: { message: '未知参数：{{name}}', hint: '请使用 metrics、theme、width、height、range、start、end、lang、title、legend、grid、area 或 updated。' },
+  },
+  unknownDeveloperParameter: {
+    en: { message: 'Unknown parameter: {{name}}', hint: 'Use layout, type, limit, hide, name, theme, lang, width, height, title or updated.' },
+    zh: { message: '未知参数：{{name}}', hint: '请使用 layout、type、limit、hide、name、theme、lang、width、height、title 或 updated。' },
   },
   repeatedParameter: {
     en: { message: 'Invalid {{name}}', hint: 'Provide one {{name}} parameter.' },
@@ -71,6 +75,22 @@ export const ERRORS = {
     en: { message: 'Unknown date range', hint: 'Use range=30d,90d,1y,all, or start=YYYY-MM-DD&end=YYYY-MM-DD.' },
     zh: { message: '未知时间范围', hint: '请使用 range=30d、90d、1y、all，或 start=YYYY-MM-DD&end=YYYY-MM-DD。' },
   },
+  unknownLayout: {
+    en: { message: 'Unknown layout', hint: 'Use layout=full or layout=compact.' },
+    zh: { message: '未知布局', hint: '请使用 layout=full 或 layout=compact。' },
+  },
+  unknownType: {
+    en: { message: 'Unknown package type', hint: 'Use type=plugins,themes,widgets,icons,templates (one or more).' },
+    zh: { message: '未知包类型', hint: '请使用 type=plugins,themes,widgets,icons,templates（可多选）。' },
+  },
+  unknownHide: {
+    en: { message: 'Unknown hide section', hint: 'Use hide=avatar,rating,delta,types,packages (one or more).' },
+    zh: { message: '未知隐藏项', hint: '请使用 hide=avatar,rating,delta,types,packages（可多选）。' },
+  },
+  invalidName: {
+    en: { message: 'Invalid name', hint: 'name must be 1 to 60 printable characters.' },
+    zh: { message: '参数 name 无效', hint: 'name 必须是 1 到 60 个可打印字符。' },
+  },
   conflictingDateFilters: {
     en: { message: 'Conflicting date filters', hint: 'Use either range or start/end, not both.' },
     zh: { message: '日期参数冲突', hint: 'range 与 start/end 只能二选一。' },
@@ -86,6 +106,14 @@ export const ERRORS = {
   packageNotFound: {
     en: { message: 'Package not found', hint: 'No bazaar package matches github.com/{{repo}}. Check owner/repo and package availability.' },
     zh: { message: '未找到集市包', hint: '思源集市里没有与 github.com/{{repo}} 匹配的包，请检查 owner/repo 以及该包是否已上架。' },
+  },
+  developerNotFound: {
+    en: { message: 'Developer not found', hint: 'No bazaar package matches github.com/{{owner}}. Check the GitHub username and package availability.' },
+    zh: { message: '未找到开发者', hint: '思源集市里没有属于 github.com/{{owner}} 的包，请检查 GitHub 用户名以及包是否已上架。' },
+  },
+  noPackagesInType: {
+    en: { message: 'No matching packages', hint: 'github.com/{{owner}} has no bazaar packages in the selected type filter.' },
+    zh: { message: '没有匹配的集市包', hint: 'github.com/{{owner}} 在所选类型筛选下没有集市包。' },
   },
   dataSourceUnavailable: {
     en: { message: 'Data source is temporarily unavailable', hint: 'Please try again in a minute.' },

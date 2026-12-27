@@ -50,6 +50,20 @@ describe('PNG fonts', () => {
     }
   })
 
+  it('switches to Noto Sans SC when an English document draws CJK characters', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(css('https://fonts.gstatic.com/s/cjk.ttf')))
+    try {
+      const { family } = await loadFonts('<svg><text>Downloads 一些设置 &amp; More</text></svg>', 'en')
+      expect(family).toBe('Noto Sans SC')
+      const stylesheet = new URL(String(fetchMock.mock.calls[0][0]))
+      expect(stylesheet.searchParams.get('family')).toBe('Noto Sans SC:wght@400;600;700')
+      expect(stylesheet.searchParams.get('text')).toContain('&')
+      expect(stylesheet.searchParams.get('text')).toContain('些')
+    } finally {
+      fetchMock.mockRestore()
+    }
+  })
+
   it('still renders when the font service is unreachable', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
       throw new Error('offline')

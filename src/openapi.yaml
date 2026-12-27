@@ -2,20 +2,21 @@ openapi: 3.1.0
 info:
   title: SiYuan Bazaar Stats Graph
   version: 1.0.0
-  summary: Static SVG and PNG trend charts for SiYuan bazaar packages.
+  summary: Static SVG and PNG trend charts and developer profile cards for SiYuan bazaar packages.
   description: |
-    Renders one self-contained trend chart per request from the public history that
-    [TCOTC/siyuan-bazaar-stats](https://github.com/TCOTC/siyuan-bazaar-stats) publishes for every
-    SiYuan bazaar package. No API key is required, and charts are addressed by the package's
-    GitHub repository.
+    Renders one self-contained package trend chart or developer profile card per request from the
+    public statistics that
+    [TCOTC/siyuan-bazaar-stats](https://github.com/TCOTC/siyuan-bazaar-stats) publishes for the
+    SiYuan bazaar. No API key is required, and endpoints are addressed by GitHub repository or
+    account.
 
     ## Always an image
 
-    Both endpoints answer `200` with an image body — for a valid chart, for a parameter mistake and
-    for an upstream failure alike — so an embed fails visibly instead of turning into a broken
-    image in a README. Read `X-Chart-Status` to tell a chart (`ok`) from an error card (`error`),
-    and `X-Cache` to tell which copy the edge served. Only `GET` and `HEAD` are meaningful; any
-    other method answers the `methodNotAllowed` error card.
+    All image endpoints answer `200` with an image body — for a valid chart or card, for a
+    parameter mistake and for an upstream failure alike — so an embed fails visibly instead of
+    turning into a broken image in a README. Read `X-Chart-Status` to tell a valid image (`ok`)
+    from an error card (`error`), and `X-Cache` to tell which copy the edge served. Only `GET`
+    and `HEAD` are meaningful; any other method answers the `methodNotAllowed` error card.
 
     ## Error cards
 
@@ -64,6 +65,11 @@ tags:
     description: |
       One chart per bazaar package. Both operations render the same data with the same parameters
       and the same header contract; they differ only in the response media type.
+  - name: Developer Cards
+    description: |
+      One profile card per GitHub developer, aggregating every published SiYuan bazaar package
+      owned by that account in `summary.json`. Supports full and compact layouts, category
+      filtering, section toggles and both SVG and PNG output.
 paths:
   /api/chart/{owner}/{repo}:
     get:
@@ -170,6 +176,116 @@ paths:
           description: |
             One PNG image, either the requested chart or an error card. `X-Chart-Status`
             distinguishes the two.
+          headers:
+            X-Chart-Status:
+              $ref: '#/components/headers/X-Chart-Status'
+            X-Cache:
+              $ref: '#/components/headers/X-Cache'
+            Cache-Control:
+              $ref: '#/components/headers/Cache-Control'
+            CDN-Cache-Control:
+              $ref: '#/components/headers/CDN-Cache-Control'
+            X-Fetched-At:
+              $ref: '#/components/headers/X-Fetched-At'
+            X-Data-Stale:
+              $ref: '#/components/headers/X-Data-Stale'
+            Access-Control-Allow-Origin:
+              $ref: '#/components/headers/Access-Control-Allow-Origin'
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+                contentMediaType: image/png
+  /api/developer/{owner}:
+    get:
+      tags:
+        - Developer Cards
+      operationId: renderSvgDeveloperCard
+      summary: Render a developer profile card as SVG
+      description: |
+        Returns a self-contained `image/svg+xml` developer profile card aggregating all published
+        SiYuan bazaar packages whose GitHub repository belongs to `owner` (case-insensitive),
+        with the developer's GitHub avatar inlined as a `data:` URI (falling back to a vector icon
+        if unavailable).
+
+        Supports `layout=full` (summary KPIs, category distribution and top packages by downloads)
+        and `layout=compact` (summary KPIs and category distribution only). When `height` is
+        omitted the card automatically sizes its height to fit the chosen layout and visible
+        sections.
+
+        `HEAD` returns the same status and headers with an empty body.
+
+        Example: `/api/developer/wmy2981?layout=full&limit=5`.
+      parameters:
+        - $ref: '#/components/parameters/owner'
+        - $ref: '#/components/parameters/layout'
+        - $ref: '#/components/parameters/type'
+        - $ref: '#/components/parameters/limit'
+        - $ref: '#/components/parameters/hide'
+        - $ref: '#/components/parameters/name'
+        - $ref: '#/components/parameters/theme'
+        - $ref: '#/components/parameters/developerWidth'
+        - $ref: '#/components/parameters/developerHeight'
+        - $ref: '#/components/parameters/developerTitle'
+        - $ref: '#/components/parameters/updated'
+        - $ref: '#/components/parameters/lang'
+      responses:
+        '200':
+          description: |
+            One SVG document, either the requested developer profile card or an error card.
+            `X-Chart-Status` distinguishes the two.
+          headers:
+            X-Chart-Status:
+              $ref: '#/components/headers/X-Chart-Status'
+            X-Cache:
+              $ref: '#/components/headers/X-Cache'
+            Cache-Control:
+              $ref: '#/components/headers/Cache-Control'
+            CDN-Cache-Control:
+              $ref: '#/components/headers/CDN-Cache-Control'
+            X-Fetched-At:
+              $ref: '#/components/headers/X-Fetched-At'
+            X-Data-Stale:
+              $ref: '#/components/headers/X-Data-Stale'
+            Access-Control-Allow-Origin:
+              $ref: '#/components/headers/Access-Control-Allow-Origin'
+          content:
+            image/svg+xml:
+              schema:
+                type: string
+                contentMediaType: image/svg+xml
+  /api/png/developer/{owner}:
+    get:
+      tags:
+        - Developer Cards
+      operationId: renderPngDeveloperCard
+      summary: Render a developer profile card as PNG
+      description: |
+        The same developer profile card as `image/png`. Follows the same PNG theme and language
+        semantics as `/api/png/chart/{owner}/{repo}`: `theme` defaults to `light` and rejects
+        `auto`, `lang=auto` resolves to English, and Noto Sans / Noto Sans SC font subsets are
+        loaded at runtime so CJK package display names render cleanly even on English cards.
+
+        `HEAD` returns the same status and headers with an empty body.
+      parameters:
+        - $ref: '#/components/parameters/owner'
+        - $ref: '#/components/parameters/layout'
+        - $ref: '#/components/parameters/type'
+        - $ref: '#/components/parameters/limit'
+        - $ref: '#/components/parameters/hide'
+        - $ref: '#/components/parameters/name'
+        - $ref: '#/components/parameters/pngTheme'
+        - $ref: '#/components/parameters/developerWidth'
+        - $ref: '#/components/parameters/developerHeight'
+        - $ref: '#/components/parameters/developerTitle'
+        - $ref: '#/components/parameters/updated'
+        - $ref: '#/components/parameters/lang'
+      responses:
+        '200':
+          description: |
+            One PNG image, either the requested developer profile card or an error card.
+            `X-Chart-Status` distinguishes the two.
           headers:
             X-Chart-Status:
               $ref: '#/components/headers/X-Chart-Status'
@@ -369,6 +485,90 @@ components:
           - zh
           - auto
         default: auto
+    layout:
+      name: layout
+      in: query
+      required: false
+      description: |
+        Developer card layout. `full` shows summary KPIs, category distribution and top packages;
+        `compact` shows summary KPIs and category distribution only.
+      schema:
+        type: string
+        enum:
+          - full
+          - compact
+        default: full
+    type:
+      name: type
+      in: query
+      required: false
+      description: |
+        Optional comma-separated bazaar package categories to include (`plugins`, `themes`,
+        `widgets`, `icons`, `templates`). Omit to include all categories.
+      schema:
+        type: string
+        pattern: '^\s*(plugins|themes|widgets|icons|templates)\s*(,\s*(plugins|themes|widgets|icons|templates)\s*)*$'
+      example: plugins,themes
+    limit:
+      name: limit
+      in: query
+      required: false
+      description: Maximum number of top packages shown in the `full` layout.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 10
+        default: 5
+    hide:
+      name: hide
+      in: query
+      required: false
+      description: |
+        Optional comma-separated card sections to hide (`avatar`, `rating`, `delta`, `types`, `packages`).
+      schema:
+        type: string
+        pattern: '^\s*(avatar|rating|delta|types|packages)\s*(,\s*(avatar|rating|delta|types|packages)\s*)*$'
+      example: delta
+    name:
+      name: name
+      in: query
+      required: false
+      description: Custom developer display name (1 to 60 printable characters). Defaults to the GitHub owner name.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 60
+      example: wmy2981
+    developerWidth:
+      name: width
+      in: query
+      required: false
+      description: Developer card width in pixels.
+      schema:
+        type: integer
+        minimum: 320
+        maximum: 1600
+        default: 540
+    developerHeight:
+      name: height
+      in: query
+      required: false
+      description: |
+        Developer card height in pixels. When omitted, the card sizes automatically to fit the
+        selected layout and visible sections.
+      schema:
+        type: integer
+        minimum: 140
+        maximum: 1000
+      example: 360
+    developerTitle:
+      name: title
+      in: query
+      required: false
+      description: Draw the header with the developer display name and SiYuan Bazaar badge.
+      schema:
+        type: boolean
+        default: true
   headers:
     X-Chart-Status:
       description: |

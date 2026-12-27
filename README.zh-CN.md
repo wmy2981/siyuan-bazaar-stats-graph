@@ -2,29 +2,36 @@
 
 [English](./README.md) | 简体中文
 
-为 [SiYuan Note](https://github.com/siyuan-note/siyuan) 集市包生成静态 SVG 趋势图，由 Cloudflare Workers 驱动，数据来自 [TCOTC/siyuan-bazaar-stats](https://github.com/TCOTC/siyuan-bazaar-stats) 的公开历史记录。
+为 [SiYuan Note](https://github.com/siyuan-note/siyuan) 集市包生成静态 SVG 趋势图与开发者个人主页卡片，由 Cloudflare Workers 驱动，数据来自 [TCOTC/siyuan-bazaar-stats](https://github.com/TCOTC/siyuan-bazaar-stats) 的公开历史记录。
 
 _示例图（使用实时数据）：_
 
 ![wmy2981/ai-title-siyuan 的实时图表](https://siyuan-bazaar-stats-graph.sr1.cc.cd/api/chart/wmy2981/ai-title-siyuan?metrics=downloads&range=90d&area=true&lang=zh)
 
+_开发者个人主页卡片示例：_
+
+![wmy2981 的思源集市开发者卡片](https://siyuan-bazaar-stats-graph.sr1.cc.cd/api/developer/wmy2981?limit=5&lang=zh)
+
 ## 图表生成器
 
-打开[交互式图表生成器](https://siyuan-bazaar-stats-graph.sr1.cc.cd/)：输入仓库、调整全部图表参数、实时预览 SVG，并复制图表链接、HTML 图片标签或 README Markdown。图表默认 `lang=auto`，嵌入后跟随每位读者的浏览器语言。
+打开[交互式图表生成器](https://siyuan-bazaar-stats-graph.sr1.cc.cd/)：可切换生成单包趋势图或开发者个人主页卡片，调整全部参数、实时预览 SVG，并复制链接、HTML 图片标签或 README Markdown。默认 `lang=auto`，嵌入后跟随每位读者的浏览器语言。
 
 ## 嵌入到 README
 
 ```md
 ![包趋势](https://siyuan-bazaar-stats-graph.sr1.cc.cd/api/chart/OWNER/REPO?metrics=downloads,rating,ratings&range=90d&lang=zh)
+![开发者主页卡片](https://siyuan-bazaar-stats-graph.sr1.cc.cd/api/developer/OWNER?lang=zh)
 ```
 
-把 `OWNER/REPO` 换成该包的 GitHub 仓库；服务会先查上游统计摘要，找不到时回退到思源集市官方索引，把仓库映射到对应的集市包，无需 API Key。生产环境地址：`https://siyuan-bazaar-stats-graph.sr1.cc.cd`。
+把 `OWNER/REPO` 换成包的 GitHub 仓库，或把 `OWNER` 换成开发者的 GitHub 用户名；服务通过上游统计摘要解析包信息（单包图表找不到时回退到思源集市官方索引），无需 API Key。生产环境地址：`https://siyuan-bazaar-stats-graph.sr1.cc.cd`。
 
 ## 接口
 
 ```text
 GET /api/chart/{owner}/{repo}
 GET /api/png/chart/{owner}/{repo}
+GET /api/developer/{owner}
+GET /api/png/developer/{owner}
 ```
 
 `/api/chart/{owner}/{repo}` 始终返回一份自包含的 `image/svg+xml` 文档，输入错误与上游错误也是如此，这样错误会直接显示出来，而不是在 GitHub README 里变成一张破图。成功图表缓存 30 分钟，错误图表缓存 1 分钟。上游故障期间，最近一次成功的图表最多可继续提供 24 小时，并带 `X-Chart-Status: stale` 与 `X-Cache: STALE`；其他情况 `X-Chart-Status` 为 `ok` 或 `error`。
@@ -58,6 +65,24 @@ GET /api/png/chart/{owner}/{repo}
 
 `rating` 是 1 到 5 的加权平均分，`ratings` 是评分人数。下载量使用左轴，评分指标使用右轴；同时选择两个评分指标时，右轴标签成对显示平均分 / 人数。折线使用真实观测时间戳，评分空缺不连线；所选范围起点晚于首次观测时，把最后一次已知值延伸到起点边界，这对累计指标是正确表示。
 
+### 开发者卡片参数
+
+`/api/developer/{owner}` 与 `/api/png/developer/{owner}` 会汇总上游 `summary.json` 中属于该 GitHub `owner`（忽略大小写）的所有在架集市包，内嵌其 GitHub 头像（以 `data:` URI 自包含嵌入，获取失败时回退为内置图标），并展示总下载量、24 小时增量、包数量与分类分布、加权平均评分以及热门作品排行。
+
+| 参数      | 取值                                                                                      | 默认值                     |
+| --------- | ----------------------------------------------------------------------------------------- | -------------------------- |
+| `layout`  | `full`（含热门作品榜）、`compact`（紧凑总览）                                             | `full`                     |
+| `type`    | 逗号分隔的 `plugins`、`themes`、`widgets`、`icons`、`templates`                           | 全部分类                   |
+| `limit`   | 1 到 10 之间的整数（`full` 布局下展示的热门作品数量）                                     | `5`                        |
+| `hide`    | 逗号分隔的 `avatar`、`rating`、`delta`、`types`、`packages`                               | —                          |
+| `name`    | 自定义展示名称（1 到 60 个可打印字符）                                                    | GitHub `owner`             |
+| `theme`   | `light`、`dark`、`auto`、`transparent`；PNG 接口支持前两个与 `transparent`，不支持 `auto` | `auto`，PNG 接口为 `light` |
+| `width`   | 320 到 1600 之间的整数                                                                    | `540`                      |
+| `height`  | 140 到 1000 之间的整数；省略时按内容自动计算高度                                          | 自动                       |
+| `title`   | `true`、`false`                                                                           | `true`                     |
+| `updated` | `true`、`false`；显示上游数据最后更新时间                                                 | `true`                     |
+| `lang`    | `en`、`zh`、`auto`                                                                        | `auto`                     |
+
 ### 示例
 
 ```text
@@ -65,6 +90,9 @@ GET /api/png/chart/{owner}/{repo}
 /api/chart/OWNER/REPO?metrics=downloads,rating&theme=dark&width=960&height=480&lang=zh
 /api/chart/OWNER/REPO?metrics=rating,ratings&start=2026-08-01&end=2026-10-01&lang=zh
 /api/png/chart/OWNER/REPO?metrics=downloads&range=90d&theme=dark
+/api/developer/OWNER?layout=full&limit=5&lang=zh
+/api/developer/OWNER?layout=compact&theme=dark&type=plugins&lang=zh
+/api/png/developer/OWNER?theme=light&lang=zh
 ```
 
 SVG 刻意保持静态：没有脚本、外部资源、Cookie 或运行时的浏览器依赖，GitHub 的图片代理可以安全地缓存并渲染它。

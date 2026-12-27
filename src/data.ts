@@ -21,14 +21,19 @@ const PACKAGE_URL = 'https://siyuan-bazaar-stats.mytemos.com/data/packages/'
 const PACKAGE_MIRROR_URL = 'https://github.mytemos.com/siyuan-bazaar-stats/data/packages/'
 /** Raw monthly snapshots in TCOTC/siyuan-bazaar-stats; the last-resort source. */
 const RAW_URL = 'https://raw.githubusercontent.com/TCOTC/siyuan-bazaar-stats/main/data/snapshots'
-/**
- * Cap on one monthly snapshot. A body is read whole before it is parsed, so the
+/** Cap on one monthly snapshot. A body is read whole before it is parsed, so the
  * cap keeps a single file well inside the Worker memory budget: the
  * `content-length` header is checked when the host sends one, and the decoded
  * text is measured otherwise, because raw.githubusercontent.com streams without
  * it.
  */
 const MAX_SNAPSHOT_BYTES = 24 * 1024 * 1024
+/** Cap on a fetched GitHub avatar so an oversized image never bloats an SVG card. */
+const MAX_AVATAR_BYTES = 128 * 1024
+/** Edge cache lifetime for fetched GitHub avatars (24 hours). */
+const AVATAR_CACHE_CONTROL = 'public, max-age=86400'
+/** Safe raster MIME types accepted for inline SVG data-URI avatars. */
+const AVATAR_MIME_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp'])
 /**
  * Format version of the upstream `/data/` artifacts, which carry it as `schema`.
  * Upstream freezes the field names and entry URLs but bumps this number when the
@@ -53,9 +58,35 @@ interface Snapshot {
   full?: boolean
   p: Record<string, Stats>
 }
+/** Bazaar package categories frozen by upstream summary.json. */
+export type PackageType = 'plugins' | 'themes' | 'widgets' | 'icons' | 'templates'
+
+const PACKAGE_TYPES: ReadonlySet<string> = new Set<PackageType>(['plugins', 'themes', 'widgets', 'icons', 'templates'])
+
+interface SummaryRating {
+  average?: number
+  count?: number
+  distribution?: number[]
+}
+
+interface SummaryPackage {
+  name: string
+  type?: string
+  repo?: string
+  author?: string
+  displayName?: string
+  downloads?: number
+  rating?: SummaryRating
+  downloadDelta24h?: number
+  ratingCountDelta24h?: number
+  updatedAt?: number
+}
+
 interface Summary {
   schema?: number
-  packages?: { name: string; repo?: string }[]
+  updatedAt?: number
+  publishedAt?: number
+  packages?: SummaryPackage[]
 }
 interface PackageDetail {
   schema?: number
@@ -91,6 +122,38 @@ export interface PackageHistory {
   displayName: string
   history: ChartPoint[]
   stale?: boolean
+}
+
+/** One bazaar package belonging to a developer, normalised from summary.json. */
+export interface DeveloperPackage {
+  name: string
+  displayName: string
+  type?: PackageType
+  repo: string
+  downloads: number
+  downloadDelta24h?: number
+  ratingAverage?: number
+  ratingCount: number
+  ratingCountDelta24h?: number
+}
+
+/** Aggregated developer statistics handed to the developer card renderer. */
+export interface DeveloperProfile {
+  owner: string
+  author?: string
+  packageCount: number
+  ratedPackageCount: number
+  totalDownloads: number
+  downloadDelta24h?: number
+  ratingAverage?: number
+  ratingCount: number
+  ratingCountDelta24h?: number
+  typeCounts: Partial<Record<PackageType, number>>
+  packages: DeveloperPackage[]
+  /** Upstream summary publish/update time in Unix milliseconds. */
+  lastUpdated?: number
+  /** Inline base64 data URI for the developer's GitHub avatar, when available. */
+  avatar?: string
 }
 
 /**
@@ -131,20 +194,38 @@ function assertSchema(value: { schema?: unknown }): void {
   if (schema !== DATA_SCHEMA) throw new ChartError('unsupportedSchema', { schema: String(schema), supported: String(DATA_SCHEMA) })
 }
 
-/** Normalise a GitHub URL or slug into a lowercase owner/repo pair. */
-const repoNames = (repo: unknown): string[] => {
-  if (typeof repo !== 'string') return []
+/** Extract GitHub owner and repo preserving original casing. */
+const repoParts = (repo: unknown): [string, string] | undefined => {
+  if (typeof repo !== 'string') return undefined
   try {
     const url = new URL(repo.startsWith('http') ? repo : `https://github.com/${repo}`)
-    if (url.hostname !== 'github.com' && url.hostname !== 'www.github.com') return []
+    if (url.hostname !== 'github.com' && url.hostname !== 'www.github.com') return undefined
     const parts = url.pathname
       .replace(/\.git$/, '')
       .split('/')
       .filter(Boolean)
-    return parts.length >= 2 ? [`${parts[0]}/${parts[1]}`.toLowerCase()] : []
+    return parts.length >= 2 ? [parts[0]!, parts[1]!] : undefined
   } catch {
-    return []
+    return undefined
   }
+}
+
+/** Normalise a GitHub URL or slug into a lowercase owner/repo pair. */
+const repoNames = (repo: unknown): string[] => {
+  const parts = repoParts(repo)
+  return parts ? [`${parts[0]}/${parts[1]}`.toLowerCase()] : []
+}
+
+/** Fetch summary.json (GitHub Pages mirror first, primary host second) and validate schema. */
+async function loadSummary(): Promise<Summary> {
+  let summary: Summary
+  try {
+    summary = await json(SUMMARY_MIRROR_URL)
+  } catch {
+    summary = await json(SUMMARY_URL)
+  }
+  assertSchema(summary)
+  return summary
 }
 
 /**
@@ -157,13 +238,7 @@ const repoNames = (repo: unknown): string[] => {
  */
 async function resolvePackage(repo: string): Promise<string> {
   const wanted = repo.toLowerCase()
-  let summary: Summary
-  try {
-    summary = await json(SUMMARY_MIRROR_URL)
-  } catch {
-    summary = await json(SUMMARY_URL)
-  }
-  assertSchema(summary)
+  const summary = await loadSummary()
   const found = summary.packages?.find((item) => repoNames(item.repo).includes(wanted))
   if (found) return found.name
   try {
@@ -174,6 +249,191 @@ async function resolvePackage(repo: string): Promise<string> {
     // Preserve the actionable not-found response if the secondary index is unavailable.
   }
   throw new ChartError('packageNotFound', { repo })
+}
+
+/** Resolve one summary rating entry into exact weighted sum and count. */
+function summaryRating(entry?: SummaryRating): { sum: number; count: number; average: number } | undefined {
+  if (!entry || typeof entry !== 'object') return undefined
+  if (entry.distribution?.length === 5 && entry.distribution.every((n) => Number.isFinite(n) && n >= 0)) {
+    const count = entry.distribution.reduce((a, b) => a + b, 0)
+    if (count > 0) {
+      const sum = entry.distribution.reduce((acc, n, i) => acc + n * (i + 1), 0)
+      return { sum, count, average: sum / count }
+    }
+    return undefined
+  }
+  if (Number.isFinite(entry.average) && Number.isFinite(entry.count) && entry.count! > 0 && entry.average! >= 1 && entry.average! <= 5) {
+    return { sum: entry.average! * entry.count!, count: entry.count!, average: entry.average! }
+  }
+  return undefined
+}
+
+/**
+ * Load and aggregate all bazaar packages owned by a GitHub account.
+ *
+ * Matches `summary.json` entries by the repository owner (case-insensitive) and
+ * optionally narrows the aggregation to the requested package types.
+ */
+export async function loadDeveloper(owner: string, types?: PackageType[]): Promise<DeveloperProfile> {
+  const wanted = owner.toLowerCase()
+  const summary = await loadSummary()
+  const owned: { item: SummaryPackage; owner: string; repo: string }[] = []
+  for (const item of summary.packages ?? []) {
+    const parts = repoParts(item.repo)
+    if (parts && parts[0].toLowerCase() === wanted) {
+      owned.push({ item, owner: parts[0], repo: `${parts[0]}/${parts[1]}` })
+    }
+  }
+  if (!owned.length) throw new ChartError('developerNotFound', { owner })
+  const canonicalOwner = owned[0]!.owner
+  const typeSet = types?.length ? new Set<PackageType>(types) : undefined
+  const matched = typeSet
+    ? owned.filter(({ item }) => typeof item.type === 'string' && PACKAGE_TYPES.has(item.type) && typeSet.has(item.type as PackageType))
+    : owned
+  if (!matched.length) throw new ChartError('noPackagesInType', { owner: canonicalOwner })
+
+  let totalDownloads = 0
+  let downloadDelta24h = 0
+  let hasDownloadDelta = false
+  let ratingSum = 0
+  let ratingCount = 0
+  let ratedPackageCount = 0
+  let ratingCountDelta24h = 0
+  let hasRatingDelta = false
+  const typeCounts: Partial<Record<PackageType, number>> = {}
+  const authorCounts = new Map<string, number>()
+  const packages: DeveloperPackage[] = []
+
+  for (const { item, repo } of matched) {
+    const downloads = Number.isFinite(item.downloads) && item.downloads! >= 0 ? item.downloads! : 0
+    totalDownloads += downloads
+    const dlDelta = Number.isFinite(item.downloadDelta24h) ? item.downloadDelta24h : undefined
+    if (dlDelta !== undefined) {
+      downloadDelta24h += dlDelta
+      hasDownloadDelta = true
+    }
+    const rDelta = Number.isFinite(item.ratingCountDelta24h) ? item.ratingCountDelta24h : undefined
+    if (rDelta !== undefined) {
+      ratingCountDelta24h += rDelta
+      hasRatingDelta = true
+    }
+    const rated = summaryRating(item.rating)
+    if (rated) {
+      ratingSum += rated.sum
+      ratingCount += rated.count
+      ratedPackageCount++
+    }
+    const pkgType = typeof item.type === 'string' && PACKAGE_TYPES.has(item.type) ? (item.type as PackageType) : undefined
+    if (pkgType) typeCounts[pkgType] = (typeCounts[pkgType] ?? 0) + 1
+    const author = typeof item.author === 'string' ? item.author.trim() : ''
+    if (author) authorCounts.set(author, (authorCounts.get(author) ?? 0) + 1)
+
+    packages.push({
+      name: item.name,
+      displayName: (typeof item.displayName === 'string' && item.displayName.trim()) || item.name,
+      type: pkgType,
+      repo,
+      downloads,
+      downloadDelta24h: dlDelta,
+      ratingAverage: rated?.average,
+      ratingCount: rated?.count ?? 0,
+      ratingCountDelta24h: rDelta,
+    })
+  }
+
+  packages.sort((a, b) => b.downloads - a.downloads || b.ratingCount - a.ratingCount || a.name.localeCompare(b.name))
+  const topAuthor = [...authorCounts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0]
+  const rawTimestamp =
+    Number.isFinite(summary.publishedAt) && summary.publishedAt! > 0
+      ? summary.publishedAt!
+      : Number.isFinite(summary.updatedAt) && summary.updatedAt! > 0
+        ? summary.updatedAt!
+        : undefined
+
+  return {
+    owner: canonicalOwner,
+    author: topAuthor,
+    packageCount: packages.length,
+    ratedPackageCount,
+    totalDownloads,
+    downloadDelta24h: hasDownloadDelta ? downloadDelta24h : undefined,
+    ratingAverage: ratingCount > 0 ? ratingSum / ratingCount : undefined,
+    ratingCount,
+    ratingCountDelta24h: hasRatingDelta ? ratingCountDelta24h : undefined,
+    typeCounts,
+    packages,
+    lastUpdated: rawTimestamp === undefined ? undefined : rawTimestamp * 1000,
+  }
+}
+
+/** Encode raw bytes as base64 using standard Web APIs (Worker and Node compatible). */
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = ''
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+  }
+  return btoa(binary)
+}
+
+/** Extract an allowed raster image MIME type from a Content-Type header. */
+function avatarMimeType(header: string | null): string | undefined {
+  const mime = header?.split(';', 1)[0]?.trim().toLowerCase()
+  return mime && AVATAR_MIME_TYPES.has(mime) ? mime : undefined
+}
+
+/**
+ * Fetch a GitHub user's avatar and encode it as a self-contained data URI.
+ *
+ * Cached best-effort in the edge Cache API for 24 hours. Any network, timeout,
+ * size or MIME error resolves to undefined so the developer card gracefully
+ * falls back to its built-in vector icon.
+ */
+export async function loadAvatar(owner: string): Promise<string | undefined> {
+  const url = `https://github.com/${encodeURIComponent(owner.toLowerCase())}.png?size=64`
+  try {
+    const hit = await caches.default.match(url)
+    if (hit) {
+      const mime = avatarMimeType(hit.headers.get('content-type'))
+      const bytes = new Uint8Array(await hit.arrayBuffer())
+      if (mime && bytes.length > 0 && bytes.length <= MAX_AVATAR_BYTES) {
+        return `data:${mime};base64,${bytesToBase64(bytes)}`
+      }
+    }
+  } catch {
+    /* fall through to network */
+  }
+  let response: Response
+  try {
+    response = await fetch(url, {
+      signal: AbortSignal.timeout(5_000),
+      headers: { 'User-Agent': 'siyuan-bazaar-stats-graph/1.0', Accept: 'image/png, image/jpeg, image/webp, image/*' },
+    })
+  } catch {
+    return undefined
+  }
+  if (!response.ok) return undefined
+  const mime = avatarMimeType(response.headers.get('content-type'))
+  if (!mime) return undefined
+  const contentLength = Number(response.headers.get('content-length'))
+  if (Number.isFinite(contentLength) && contentLength > MAX_AVATAR_BYTES) return undefined
+  let bytes: Uint8Array
+  try {
+    bytes = new Uint8Array(await response.arrayBuffer())
+  } catch {
+    return undefined
+  }
+  if (!bytes.length || bytes.length > MAX_AVATAR_BYTES) return undefined
+  try {
+    await caches.default.put(
+      url,
+      new Response(bytes.slice(), {
+        headers: { 'Content-Type': mime, 'Cache-Control': AVATAR_CACHE_CONTROL },
+      }),
+    )
+  } catch {
+    /* caching is best-effort */
+  }
+  return `data:${mime};base64,${bytesToBase64(bytes)}`
 }
 
 /** Depth-first search of the catalog for a record pointing at this repository. */

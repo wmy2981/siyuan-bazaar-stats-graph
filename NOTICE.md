@@ -10,11 +10,13 @@ under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) per its
 
 ### Fields used
 
-Read at request time from the upstream package JSON, raw snapshots as fallback. Those
-artifacts abbreviate every metric key (`d` downloads, `a` average rating, `c` rating
-count, `x` the five-star histogram); only those metrics reach the chart, plus
-`owner/repo` and the newest observation time shown as the update line. No other field
-is displayed.
+Read at request time from the upstream package JSON and summary JSON, with raw snapshots as
+fallback for package charts. Package charts read the abbreviated history keys (`d` downloads,
+`a` average rating, `c` rating count, `x` the five-star histogram), plus `owner/repo` and the
+newest observation time shown as the update line. Developer profile cards read `summary.json`
+fields (`name`, `displayName`, `type`, `repo`, `downloads`, `downloadDelta24h`, `rating`,
+`ratingCountDelta24h`, and `publishedAt` / `updatedAt`) to aggregate totals, weighted ratings,
+category counts and top packages. No other field is displayed.
 
 ### Modifications
 
@@ -49,4 +51,6 @@ elsewhere, keep its source note or add:
 - Source code: [MIT](./LICENSE).
 - Files and icons served from `bazaar.b3logfile.com`, `oss.b3logfile.com` and
   `siyuan-sync.b3logfile.com` belong to their providers, under neither license.
+- Developer profile avatars are fetched at request time from GitHub (`github.com/{owner}.png`),
+  cached at the edge and embedded inline; rights remain with their respective owners.
 - Not affiliated with or endorsed by SiYuan Note or the SiYuan bazaar; data is as-is.
