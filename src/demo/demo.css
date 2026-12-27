@@ -51,6 +51,8 @@
   --switch-track: #e6ece7;
   --switch-knob: #fff;
   --switch-knob-border: #9aa9a1;
+  --switch-knob-checked: #fff;
+  --switch-knob-checked-border: #086558;
   --sans: 'Aptos', 'Avenir Next', 'Segoe UI', sans-serif;
   --serif: 'Sitka Text', 'Charter', 'Iowan Old Style', Georgia, serif;
   --mono: 'Cascadia Code', 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
@@ -109,6 +111,8 @@
   --switch-track: #262b28;
   --switch-knob: #dde3df;
   --switch-knob-border: #777f7a;
+  --switch-knob-checked: #06100c;
+  --switch-knob-checked-border: #06100c;
 }
 
 * {
@@ -1003,7 +1007,10 @@ input[aria-invalid='true'] {
   border-radius: 50%;
   background: var(--switch-knob);
   content: '';
-  transition: transform 140ms ease;
+  transition:
+    transform 140ms ease,
+    background-color 140ms ease,
+    border-color 140ms ease;
 }
 
 .toggle input:checked + .switch {
@@ -1012,7 +1019,8 @@ input[aria-invalid='true'] {
 }
 
 .toggle input:checked + .switch::after {
-  border-color: var(--accent-dark);
+  border-color: var(--switch-knob-checked-border);
+  background: var(--switch-knob-checked);
   transform: translateX(15px);
 }
 

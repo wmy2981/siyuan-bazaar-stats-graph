@@ -207,6 +207,12 @@ describe('chart preview status', () => {
     const styles = readFileSync(new URL('../src/demo/demo.css', import.meta.url), 'utf8')
     expect(styles).toMatch(/\.switch::after\s*\{[^}]*box-sizing:\s*border-box;/)
   })
+
+  it('uses a high-contrast checked switch knob in dark mode', () => {
+    const styles = readFileSync(new URL('../src/demo/demo.css', import.meta.url), 'utf8')
+    expect(styles).toMatch(/:root\[data-color-mode='dark'\][\s\S]*?--switch-knob-checked:\s*#06100c;/)
+    expect(styles).toMatch(/\.toggle input:checked \+ \.switch::after\s*\{[^}]*background:\s*var\(--switch-knob-checked\);/)
+  })
 })
 
 describe('sliding switch thumbs', () => {
