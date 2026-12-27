@@ -6,6 +6,9 @@
  * themes, <switch systemLanguage> for bilingual auto cards, and zero scripts or
  * external assets.
  */
+import downloadIconSvg from '@primer/octicons/build/svg/download-16.svg?raw'
+import packageIconSvg from '@primer/octicons/build/svg/package-16.svg?raw'
+import starIconSvg from '@primer/octicons/build/svg/star-16.svg?raw'
 import type { ChartLanguage, Theme } from './chart'
 import type { DeveloperPackage, DeveloperProfile, PackageType } from './data'
 
@@ -151,6 +154,26 @@ function starPath(cx: number, cy: number, r: number): string {
     points.push(`${i === 0 ? 'M' : 'L'}${num(cx + Math.cos(angle) * radius)},${num(cy + Math.sin(angle) * radius)}`)
   }
   return `${points.join('')}Z`
+}
+
+type KpiIconName = 'downloads' | 'packages' | 'rating'
+
+const extractSvgInner = (raw: string): string => {
+  const match = /<svg\b[^>]*>([\s\S]*?)<\/svg>/i.exec(raw)
+  if (!match) throw new Error('Invalid SVG icon asset')
+  return match[1]!.trim()
+}
+
+/** GitHub Primer Octicons (16x16) for the three KPI tile labels. */
+const KPI_ICONS: Record<KpiIconName, string> = {
+  downloads: extractSvgInner(downloadIconSvg),
+  packages: extractSvgInner(packageIconSvg),
+  rating: extractSvgInner(starIconSvg),
+}
+
+function renderKpiIcon(name: KpiIconName, x: number, y: number, size: number, paintFill: string): string {
+  const scale = size / 16
+  return `<g data-icon="${name}" transform="translate(${num(x)},${num(y)}) scale(${num(scale)})" ${paintFill}>${KPI_ICONS[name]}</g>`
 }
 
 /** Minimal geometric package icon for the header (16x16 box scaled to size). */
@@ -459,14 +482,17 @@ function renderDeveloperDocument(
   const valueY = layout.kpiY + (layout.compact ? 34 : 42)
   const subY = layout.kpiY + (layout.compact ? 47 : 57)
   const maxTextW = Math.max(20, tileWidth - tilePadX * 2)
+  const kpiIconSize = layout.compact ? 10 : 12
+  const kpiIconY = labelY - labelSize * 0.36 - kpiIconSize / 2
+  const kpiLabelOffset = kpiIconSize + (layout.compact ? 4 : 5)
 
   // Tile 1: Total Downloads
   {
     const x = layout.padX
     svg.push(`<g data-metric="downloads">${renderTileShell(x)}`)
-    svg.push(`<circle cx="${num(x + tilePadX + 3.5)}" cy="${num(labelY - 3.5)}" r="3" ${paint('downloads', 'fill')}/>`)
+    svg.push(renderKpiIcon('downloads', x + tilePadX, kpiIconY, kpiIconSize, paint('downloads', 'fill')))
     svg.push(
-      `<text x="${num(x + tilePadX + 10)}" y="${num(labelY)}" ${paint('foreground', 'fill')} font-size="${labelSize}">${escapeXml(fitText(lang === 'zh' ? '总下载量' : 'Downloads', maxTextW - 10, labelSize))}</text>`,
+      `<text x="${num(x + tilePadX + kpiLabelOffset)}" y="${num(labelY)}" ${paint('foreground', 'fill')} font-size="${labelSize}">${escapeXml(fitText(lang === 'zh' ? '总下载量' : 'Downloads', maxTextW - kpiLabelOffset, labelSize))}</text>`,
     )
     svg.push(
       `<text x="${num(x + tilePadX)}" y="${num(valueY)}" ${paint('title', 'fill')} font-size="${valueSize}" font-weight="700">${escapeXml(formatCompactInt(profile.totalDownloads, maxTextW, valueSize))}</text>`,
@@ -490,9 +516,9 @@ function renderDeveloperDocument(
   {
     const x = layout.padX + tileWidth + kpiGap
     svg.push(`<g data-metric="packages">${renderTileShell(x)}`)
-    svg.push(`<circle cx="${num(x + tilePadX + 3.5)}" cy="${num(labelY - 3.5)}" r="3" ${paint('rating', 'fill')}/>`)
+    svg.push(renderKpiIcon('packages', x + tilePadX, kpiIconY, kpiIconSize, paint('rating', 'fill')))
     svg.push(
-      `<text x="${num(x + tilePadX + 10)}" y="${num(labelY)}" ${paint('foreground', 'fill')} font-size="${labelSize}">${escapeXml(fitText(lang === 'zh' ? '集市包' : 'Packages', maxTextW - 10, labelSize))}</text>`,
+      `<text x="${num(x + tilePadX + kpiLabelOffset)}" y="${num(labelY)}" ${paint('foreground', 'fill')} font-size="${labelSize}">${escapeXml(fitText(lang === 'zh' ? '集市包' : 'Packages', maxTextW - kpiLabelOffset, labelSize))}</text>`,
     )
     svg.push(
       `<text x="${num(x + tilePadX)}" y="${num(valueY)}" ${paint('title', 'fill')} font-size="${valueSize}" font-weight="700">${escapeXml(formatInt(profile.packageCount))}</text>`,
@@ -516,17 +542,13 @@ function renderDeveloperDocument(
   if (showRating) {
     const x = layout.padX + (tileWidth + kpiGap) * 2
     svg.push(`<g data-metric="rating">${renderTileShell(x)}`)
-    svg.push(`<circle cx="${num(x + tilePadX + 3.5)}" cy="${num(labelY - 3.5)}" r="3" ${paint('ratings', 'fill')}/>`)
+    svg.push(renderKpiIcon('rating', x + tilePadX, kpiIconY, kpiIconSize, paint('ratings', 'fill')))
     svg.push(
-      `<text x="${num(x + tilePadX + 10)}" y="${num(labelY)}" ${paint('foreground', 'fill')} font-size="${labelSize}">${escapeXml(fitText(lang === 'zh' ? '加权评分' : 'Avg Rating', maxTextW - 10, labelSize))}</text>`,
+      `<text x="${num(x + tilePadX + kpiLabelOffset)}" y="${num(labelY)}" ${paint('foreground', 'fill')} font-size="${labelSize}">${escapeXml(fitText(lang === 'zh' ? '加权评分' : 'Avg Rating', maxTextW - kpiLabelOffset, labelSize))}</text>`,
     )
     if (profile.ratingAverage !== undefined) {
-      const starR = layout.compact ? 5.5 : 6.5
-      const starCx = x + tilePadX + starR
-      const starCy = valueY - (layout.compact ? 5.2 : 6.4)
-      svg.push(`<path d="${starPath(starCx, starCy, starR)}" ${paint('ratings', 'fill')}/>`)
       svg.push(
-        `<text x="${num(x + tilePadX + starR * 2 + 5)}" y="${num(valueY)}" ${paint('title', 'fill')} font-size="${valueSize}" font-weight="700">${profile.ratingAverage.toFixed(2)}</text>`,
+        `<text x="${num(x + tilePadX)}" y="${num(valueY)}" ${paint('title', 'fill')} font-size="${valueSize}" font-weight="700">${profile.ratingAverage.toFixed(2)}</text>`,
       )
       const countText =
         lang === 'zh' ? `${formatInt(profile.ratingCount)} 人评分` : `${formatInt(profile.ratingCount)} ${profile.ratingCount === 1 ? 'rating' : 'ratings'}`

@@ -239,4 +239,32 @@ describe('developer profile card SVG', () => {
     expect(row1).not.toContain('<circle ')
     expect(row2).toContain('<circle ')
   })
+
+  it('renders Octicons SVG icons instead of dots for the three KPI tiles', () => {
+    const dark = renderDeveloperCard(sampleProfile, { ...baseOptions, lang: 'zh', theme: 'dark' })
+    const downloadsTile = /<g data-metric="downloads">.*?<\/g><g data-metric="packages">/.exec(dark)?.[0] ?? ''
+    const packagesTile = /<g data-metric="packages">.*?<\/g><g data-metric="rating">/.exec(dark)?.[0] ?? ''
+    const ratingTile = /<g data-metric="rating">.*?<\/g><g data-types="true">/.exec(dark)?.[0] ?? ''
+
+    expect(downloadsTile).toContain('data-icon="downloads"')
+    expect(downloadsTile).toContain('fill="#58a6ff"')
+    expect(downloadsTile).not.toContain('<circle ')
+
+    expect(packagesTile).toContain('data-icon="packages"')
+    expect(packagesTile).toContain('fill="#bc8cff"')
+    expect(packagesTile).not.toContain('<circle ')
+
+    expect(ratingTile).toContain('data-icon="rating"')
+    expect(ratingTile).toContain('fill="#f0a342"')
+    expect(ratingTile).not.toContain('<circle ')
+    expect(ratingTile.match(/<path /g)).toHaveLength(1)
+
+    const auto = renderDeveloperCard(sampleProfile, { ...baseOptions, lang: 'en', theme: 'auto' })
+    expect(auto).toContain('data-icon="downloads"')
+    expect(auto).toContain('class="dev-downloads"')
+    expect(auto).toContain('data-icon="packages"')
+    expect(auto).toContain('class="dev-rating"')
+    expect(auto).toContain('data-icon="rating"')
+    expect(auto).toContain('class="dev-ratings"')
+  })
 })
