@@ -12,6 +12,7 @@ const summary = {
       repo: 'owner/repo',
       author: 'owner',
       displayName: 'Sample Plugin',
+      iconURL: 'https://oss.b3logfile.com/package/owner/repo@1234567/icon.png',
       downloads: 42,
       downloadDelta24h: 5,
       rating: { average: 4.5, count: 2, distribution: [0, 0, 0, 1, 1] },
@@ -442,6 +443,31 @@ describe('Developer Profile Card Worker', () => {
       const zh = await (await worker.fetch(new Request('https://charts.test/api/developer/owner?lang=zh'))).text()
       expect(zh).toContain('中文示例插件')
       expect(zh).not.toContain('English Sample')
+    } finally {
+      vi.mocked(fetch).mockImplementation(original)
+    }
+  })
+
+  it('skips package icons by default and embeds them when icons=true', async () => {
+    const original = vi.mocked(fetch).getMockImplementation()!
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      if (String(input) === 'https://oss.b3logfile.com/package/owner/repo@1234567/icon.png') {
+        return new Response(new Uint8Array([0x89, 0x50, 0x4e, 0x47]), { headers: { 'Content-Type': 'image/png' } })
+      }
+      return original(input, init)
+    })
+    try {
+      const callsBefore = vi.mocked(fetch).mock.calls.length
+      const defaultCard = await (await worker.fetch(new Request('https://charts.test/api/developer/owner?lang=en'))).text()
+      expect(defaultCard).not.toContain('data-package-icon=')
+      const fetchedUrls = vi
+        .mocked(fetch)
+        .mock.calls.slice(callsBefore)
+        .map(([input]) => String(input))
+      expect(fetchedUrls.some((url) => url.includes('/icon.png'))).toBe(false)
+
+      const withIcons = await (await worker.fetch(new Request('https://charts.test/api/developer/owner?lang=en&icons=true'))).text()
+      expect(withIcons).toContain('data-package-icon="sample" href="data:image/png;base64,iVBORw=="')
     } finally {
       vi.mocked(fetch).mockImplementation(original)
     }

@@ -116,6 +116,7 @@ describe('developer card parameters', () => {
       limit: 5,
       hide: [],
       name: undefined,
+      icons: false,
       theme: 'auto',
       lang: 'auto',
       width: 540,
@@ -126,7 +127,7 @@ describe('developer card parameters', () => {
     expect(
       parseDeveloperOptions(
         devUrl(
-          'layout=compact&type=themes,plugins,plugins&limit=3&hide=delta,avatar,rating&name=Custom%20Dev&theme=dark&lang=zh&width=600&height=240&title=false&updated=false',
+          'layout=compact&type=themes,plugins,plugins&limit=3&hide=delta,avatar,rating&name=Custom%20Dev&icons=true&theme=dark&lang=zh&width=600&height=240&title=false&updated=false',
         ),
       ),
     ).toEqual({
@@ -136,6 +137,7 @@ describe('developer card parameters', () => {
       limit: 3,
       hide: ['avatar', 'rating', 'delta'],
       name: 'Custom Dev',
+      icons: true,
       theme: 'dark',
       lang: 'zh',
       width: 600,
@@ -167,6 +169,7 @@ describe('developer card parameters', () => {
     'height=139',
     'height=1001',
     'title=yes',
+    'icons=yes',
     'updated=1',
     'layout=full&layout=compact',
   ])('rejects invalid developer query: %s', (query) => {

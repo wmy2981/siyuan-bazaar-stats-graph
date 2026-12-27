@@ -224,6 +224,7 @@ paths:
         - $ref: '#/components/parameters/limit'
         - $ref: '#/components/parameters/hide'
         - $ref: '#/components/parameters/name'
+        - $ref: '#/components/parameters/icons'
         - $ref: '#/components/parameters/theme'
         - $ref: '#/components/parameters/developerWidth'
         - $ref: '#/components/parameters/developerHeight'
@@ -275,6 +276,7 @@ paths:
         - $ref: '#/components/parameters/limit'
         - $ref: '#/components/parameters/hide'
         - $ref: '#/components/parameters/name'
+        - $ref: '#/components/parameters/icons'
         - $ref: '#/components/parameters/pngTheme'
         - $ref: '#/components/parameters/developerWidth'
         - $ref: '#/components/parameters/developerHeight'
@@ -539,6 +541,16 @@ components:
         minLength: 1
         maxLength: 60
       example: wmy2981
+    icons:
+      name: icons
+      in: query
+      required: false
+      description: |
+        Inline each package's bazaar icon in the top packages list. Falls back to the category
+        dot when an icon is missing, times out or fails to load.
+      schema:
+        type: boolean
+        default: false
     developerWidth:
       name: width
       in: query

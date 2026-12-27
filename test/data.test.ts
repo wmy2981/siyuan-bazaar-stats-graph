@@ -1,6 +1,6 @@
 /** Upstream contract: mirror fallback, snapshot replay and error mapping. */
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ChartError, loadAvatar, loadDeveloper, loadLocalizedNames, loadPackage } from '../src/data'
+import { ChartError, loadAvatar, loadDeveloper, loadLocalizedNames, loadPackage, loadPackageIcons } from '../src/data'
 import { localizeError } from '../src/i18n'
 
 const summary = { packages: [{ name: 'sample', repo: 'owner/repo' }] }
@@ -297,5 +297,48 @@ describe('developer data', () => {
     ])
     expect(names.get('some-settings-siyuan')).toEqual({ en: 'some-settings-siyuan', zh: '一些设置' })
     expect(names.get('opencode-go-siyuan')).toEqual({ en: 'OpenCode Go', zh: 'OpenCode Go' })
+  })
+
+  it('fetches allowed package icons in parallel and omits missing, failing or disallowed icons', async () => {
+    const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47])
+    mockFetch({
+      'https://oss.b3logfile.com/package/wmy2981/ok-pkg@1234567/icon.png': () => new Response(pngBytes, { headers: { 'Content-Type': 'image/png' } }),
+      'https://oss.b3logfile.com/package/wmy2981/down-pkg@1234567/icon.png': () => new Response('down', { status: 503 }),
+      'https://evil.example/icon.png': () => new Response(pngBytes, { headers: { 'Content-Type': 'image/png' } }),
+    })
+    const icons = await loadPackageIcons([
+      {
+        name: 'ok-pkg',
+        displayName: 'OK',
+        iconURL: 'https://oss.b3logfile.com/package/wmy2981/ok-pkg@1234567/icon.png',
+        type: 'plugins',
+        repo: 'wmy2981/ok-pkg',
+        downloads: 100,
+        ratingCount: 0,
+      },
+      {
+        name: 'down-pkg',
+        displayName: 'Down',
+        iconURL: 'https://oss.b3logfile.com/package/wmy2981/down-pkg@1234567/icon.png',
+        type: 'plugins',
+        repo: 'wmy2981/down-pkg',
+        downloads: 50,
+        ratingCount: 0,
+      },
+      {
+        name: 'evil-pkg',
+        displayName: 'Evil',
+        iconURL: 'https://evil.example/icon.png',
+        type: 'plugins',
+        repo: 'wmy2981/evil-pkg',
+        downloads: 20,
+        ratingCount: 0,
+      },
+      { name: 'no-icon-pkg', displayName: 'None', type: 'plugins', repo: 'wmy2981/no-icon-pkg', downloads: 10, ratingCount: 0 },
+    ])
+    expect(icons.get('ok-pkg')).toBe('data:image/png;base64,iVBORw==')
+    expect(icons.has('down-pkg')).toBe(false)
+    expect(icons.has('evil-pkg')).toBe(false)
+    expect(icons.has('no-icon-pkg')).toBe(false)
   })
 })

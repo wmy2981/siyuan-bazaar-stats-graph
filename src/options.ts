@@ -31,7 +31,7 @@ export const queryParameters = ['metrics', 'theme', 'lang', 'width', 'height', '
  * Query parameters the developer profile card endpoints accept. Anything else is
  * rejected; src/openapi.yaml mirrors this list.
  */
-export const developerQueryParameters = ['layout', 'type', 'limit', 'hide', 'name', 'theme', 'lang', 'width', 'height', 'title', 'updated'] as const
+export const developerQueryParameters = ['layout', 'type', 'limit', 'hide', 'name', 'icons', 'theme', 'lang', 'width', 'height', 'title', 'updated'] as const
 
 /**
  * `png` marks the raster route, which cannot follow the reader: there the theme
@@ -207,6 +207,7 @@ export function parseDeveloperOptions(url: URL, png = false): DeveloperCardOptio
     limit: number('limit', 5, 1, 10),
     hide,
     name: displayName,
+    icons: bool('icons', false),
     theme: theme as Theme,
     lang: lang as ChartLanguage,
     width: number('width', 540, 320, 1600),

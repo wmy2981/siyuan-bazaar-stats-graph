@@ -21,6 +21,8 @@ export interface DeveloperCardOptions {
   limit: number
   hide: DeveloperHideSection[]
   name?: string
+  /** Whether to render inline bazaar package icons in the top packages list; defaults to false. */
+  icons?: boolean
   theme: Theme
   lang: ChartLanguage
   width: number
@@ -166,6 +168,17 @@ function renderAvatar(x: number, y: number, size: number, dataUri: string, borde
   const cx = x + r
   const cy = y + r
   return `<defs><clipPath id="dev-avatar-clip"><circle cx="${num(cx)}" cy="${num(cy)}" r="${num(r)}"/></clipPath></defs><image data-avatar="true" href="${dataUri}" x="${num(x)}" y="${num(y)}" width="${num(size)}" height="${num(size)}" clip-path="url(#dev-avatar-clip)" preserveAspectRatio="xMidYMid slice"/><circle cx="${num(cx)}" cy="${num(cy)}" r="${num(r - 0.5)}" fill="none" ${borderStroke} stroke-width="1"/>`
+}
+
+/** Render a rounded-square clipped bazaar package icon. */
+function renderPackageIcon(index: number, pkgName: string, x: number, y: number, size: number, dataUri: string): string {
+  const clipId = `dev-pkg-icon-${index}`
+  return `<defs><clipPath id="${clipId}"><rect x="${num(x)}" y="${num(y)}" width="${num(size)}" height="${num(size)}" rx="3"/></clipPath></defs><image data-package-icon="${escapeXml(pkgName)}" href="${dataUri}" x="${num(x)}" y="${num(y)}" width="${num(size)}" height="${num(size)}" clip-path="url(#${clipId})" preserveAspectRatio="xMidYMid meet"/>`
+}
+
+/** True when a package carries a validated inline raster icon and icons are enabled. */
+function hasValidPackageIcon(pkg: DeveloperPackage, showIcons: boolean): boolean {
+  return showIcons && Boolean(pkg.icon && SAFE_AVATAR_DATA_URI.test(pkg.icon))
 }
 
 interface LayoutMetrics {
@@ -328,6 +341,20 @@ function renderCardChrome(profile: DeveloperProfile, options: DeveloperCardOptio
     } else {
       const iconSize = layout.compact ? 15 : 18
       parts.push(bazaarIcon(layout.padX, centerY - iconSize / 2, iconSize, paint('downloads', 'stroke', 'dev-stroke-downloads')))
+    }
+  }
+
+  // Inline package icons are language-independent; emitting them once here avoids
+  // duplicating base64 image payloads across both branches of a bilingual <switch>.
+  const showIcons = options.icons === true
+  if (layout.showPackages && showIcons) {
+    const iconSize = layout.compact ? 14 : 16
+    const iconX = layout.padX + (layout.compact ? 16 : 20)
+    for (let i = 0; i < layout.visiblePackages.length; i++) {
+      const pkg = layout.visiblePackages[i]!
+      if (!hasValidPackageIcon(pkg, showIcons)) continue
+      const rowMid = layout.packagesListY + i * layout.packageRowHeight + layout.packageRowHeight / 2
+      parts.push(renderPackageIcon(i, pkg.name, iconX, rowMid - iconSize / 2, iconSize, pkg.icon!))
     }
   }
 
@@ -612,9 +639,13 @@ function renderDeveloperDocument(
     const ratingColW = showRowRating ? measureText('5.0', statFont - 0.5) + 16 : 0
     if (showRowRating) colRight -= ratingColW + 8
 
+    const showIcons = options.icons === true
+    const hasAnyIcon = showIcons && layout.visiblePackages.some((pkg) => hasValidPackageIcon(pkg, showIcons))
+    const iconSize = layout.compact ? 14 : 16
+    const iconX = layout.padX + (layout.compact ? 16 : 20)
     const rankX = layout.padX
-    const dotX = rankX + (layout.compact ? 18 : 22)
-    const nameX = dotX + (layout.compact ? 8 : 10)
+    const dotX = hasAnyIcon ? iconX + iconSize / 2 : rankX + (layout.compact ? 18 : 22)
+    const nameX = hasAnyIcon ? iconX + iconSize + (layout.compact ? 6 : 8) : dotX + (layout.compact ? 8 : 10)
     const availableNameW = Math.max(30, colRight - nameX - 4)
 
     for (let i = 0; i < layout.visiblePackages.length; i++) {
@@ -623,12 +654,15 @@ function renderDeveloperDocument(
       const rowMid = rowTop + layout.packageRowHeight / 2
       const textY = rowMid + rowFont * 0.35
       const dotColor: PaletteKey = pkg.type ? TYPE_COLOR_KEY[pkg.type] : 'downloads'
+      const pkgHasIcon = hasValidPackageIcon(pkg, showIcons)
       svg.push(`<g data-package="${escapeXml(pkg.name)}">`)
 
       const pkgDisplayName = (lang === 'zh' ? pkg.displayNames?.zh : pkg.displayNames?.en) || pkg.displayName
-      // Left: rank + type dot + package name
+      // Left: rank + package icon (drawn in chrome) or fallback category dot + package name
       svg.push(`<text x="${num(rankX)}" y="${num(textY)}" ${paint('muted', 'fill')} font-size="${layout.compact ? 9.5 : 10.5}">${i + 1}</text>`)
-      svg.push(`<circle cx="${num(dotX)}" cy="${num(rowMid)}" r="3" ${paint(dotColor, 'fill')}/>`)
+      if (!pkgHasIcon) {
+        svg.push(`<circle cx="${num(dotX)}" cy="${num(rowMid)}" r="3" ${paint(dotColor, 'fill')}/>`)
+      }
       svg.push(
         `<text x="${num(nameX)}" y="${num(textY)}" ${paint('title', 'fill')} font-size="${rowFont}">${escapeXml(fitText(pkgDisplayName, availableNameW, rowFont))}</text>`,
       )

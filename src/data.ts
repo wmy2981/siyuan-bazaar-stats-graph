@@ -34,8 +34,14 @@ const RAW_URL = 'https://raw.githubusercontent.com/TCOTC/siyuan-bazaar-stats/mai
 const MAX_SNAPSHOT_BYTES = 24 * 1024 * 1024
 /** Cap on a fetched GitHub avatar so an oversized image never bloats an SVG card. */
 const MAX_AVATAR_BYTES = 128 * 1024
+/** Cap on a fetched bazaar package icon so oversized icons fall back cleanly. */
+const MAX_ICON_BYTES = 160 * 1024
 /** Edge cache lifetime for fetched GitHub avatars (24 hours). */
 const AVATAR_CACHE_CONTROL = 'public, max-age=86400'
+/** Edge cache lifetime for hash-pinned bazaar package icons (24 hours). */
+const ICON_CACHE_CONTROL = 'public, max-age=86400'
+/** Allowed hosts for upstream bazaar package icons (SSRF guard). */
+const ICON_ALLOWED_HOSTS = new Set(['oss.b3logfile.com', 'bazaar.b3logfile.com'])
 /** Edge cache lifetime for the current bazaar stage hash (5 minutes). */
 const BAZAAR_VERSION_CACHE_CONTROL = 'public, max-age=300'
 /** Edge cache lifetime for immutable hash-pinned bazaar stage catalogs (24 hours). */
@@ -87,6 +93,7 @@ interface SummaryPackage {
   repo?: string
   author?: string
   displayName?: string
+  iconURL?: string
   downloads?: number
   rating?: SummaryRating
   downloadDelta24h?: number
@@ -142,6 +149,10 @@ export interface DeveloperPackage {
   displayName: string
   /** Optional per-language display names resolved from the official bazaar stage catalog. */
   displayNames?: { en?: string; zh?: string }
+  /** Upstream package icon URL from summary.json (used to fetch an inline data URI). */
+  iconURL?: string
+  /** Inline base64 data URI for the package icon, when available. */
+  icon?: string
   type?: PackageType
   repo: string
   downloads: number
@@ -345,6 +356,7 @@ export async function loadDeveloper(owner: string, types?: PackageType[]): Promi
     packages.push({
       name: item.name,
       displayName: (typeof item.displayName === 'string' && item.displayName.trim()) || item.name,
+      iconURL: typeof item.iconURL === 'string' && item.iconURL.trim() ? item.iconURL.trim() : undefined,
       type: pkgType,
       repo,
       downloads,
@@ -395,21 +407,14 @@ function avatarMimeType(header: string | null): string | undefined {
   return mime && AVATAR_MIME_TYPES.has(mime) ? mime : undefined
 }
 
-/**
- * Fetch a GitHub user's avatar and encode it as a self-contained data URI.
- *
- * Cached best-effort in the edge Cache API for 24 hours. Any network, timeout,
- * size or MIME error resolves to undefined so the developer card gracefully
- * falls back to its built-in vector icon.
- */
-export async function loadAvatar(owner: string): Promise<string | undefined> {
-  const url = `https://github.com/${encodeURIComponent(owner.toLowerCase())}.png?size=64`
+/** Best-effort cached raster fetch encoded as an inline base64 data URI. */
+async function loadInlineRaster(url: string, maxBytes: number, cacheControl: string, timeout: number): Promise<string | undefined> {
   try {
     const hit = await caches.default.match(url)
     if (hit) {
       const mime = avatarMimeType(hit.headers.get('content-type'))
       const bytes = new Uint8Array(await hit.arrayBuffer())
-      if (mime && bytes.length > 0 && bytes.length <= MAX_AVATAR_BYTES) {
+      if (mime && bytes.length > 0 && bytes.length <= maxBytes) {
         return `data:${mime};base64,${bytesToBase64(bytes)}`
       }
     }
@@ -419,7 +424,7 @@ export async function loadAvatar(owner: string): Promise<string | undefined> {
   let response: Response
   try {
     response = await fetch(url, {
-      signal: AbortSignal.timeout(5_000),
+      signal: AbortSignal.timeout(timeout),
       headers: { 'User-Agent': 'siyuan-bazaar-stats-graph/1.0', Accept: 'image/png, image/jpeg, image/webp, image/*' },
     })
   } catch {
@@ -429,25 +434,68 @@ export async function loadAvatar(owner: string): Promise<string | undefined> {
   const mime = avatarMimeType(response.headers.get('content-type'))
   if (!mime) return undefined
   const contentLength = Number(response.headers.get('content-length'))
-  if (Number.isFinite(contentLength) && contentLength > MAX_AVATAR_BYTES) return undefined
+  if (Number.isFinite(contentLength) && contentLength > maxBytes) return undefined
   let bytes: Uint8Array
   try {
     bytes = new Uint8Array(await response.arrayBuffer())
   } catch {
     return undefined
   }
-  if (!bytes.length || bytes.length > MAX_AVATAR_BYTES) return undefined
+  if (!bytes.length || bytes.length > maxBytes) return undefined
   try {
     await caches.default.put(
       url,
       new Response(bytes.slice(), {
-        headers: { 'Content-Type': mime, 'Cache-Control': AVATAR_CACHE_CONTROL },
+        headers: { 'Content-Type': mime, 'Cache-Control': cacheControl },
       }),
     )
   } catch {
     /* caching is best-effort */
   }
   return `data:${mime};base64,${bytesToBase64(bytes)}`
+}
+
+/**
+ * Fetch a GitHub user's avatar and encode it as a self-contained data URI.
+ *
+ * Cached best-effort in the edge Cache API for 24 hours. Any network, timeout,
+ * size or MIME error resolves to undefined so the developer card gracefully
+ * falls back to its built-in vector icon.
+ */
+export async function loadAvatar(owner: string): Promise<string | undefined> {
+  const url = `https://github.com/${encodeURIComponent(owner.toLowerCase())}.png?size=64`
+  return loadInlineRaster(url, MAX_AVATAR_BYTES, AVATAR_CACHE_CONTROL, 5_000)
+}
+
+/** Validate that a package icon URL uses HTTPS on an allowed SiYuan bazaar host. */
+function isAllowedIconUrl(raw: string | undefined): raw is string {
+  if (!raw) return false
+  try {
+    const parsed = new URL(raw)
+    return parsed.protocol === 'https:' && ICON_ALLOWED_HOSTS.has(parsed.hostname)
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Fetch and base64-encode icons for a list of bazaar packages in parallel.
+ *
+ * Each icon uses a short timeout (3s) and strict host/MIME/size checks. Missing,
+ * timed-out or failing icons are omitted from the returned map so the renderer
+ * falls back to the existing category-colored dot for that row.
+ */
+export async function loadPackageIcons(packages: readonly DeveloperPackage[]): Promise<Map<string, string>> {
+  const icons = new Map<string, string>()
+  if (!packages.length) return icons
+  await Promise.all(
+    packages.map(async (pkg) => {
+      if (!isAllowedIconUrl(pkg.iconURL)) return
+      const dataUri = await loadInlineRaster(pkg.iconURL, MAX_ICON_BYTES, ICON_CACHE_CONTROL, 3_000)
+      if (dataUri) icons.set(pkg.name, dataUri)
+    }),
+  )
+  return icons
 }
 
 /** Unescape common HTML entities found in SiYuan bazaar manifest strings. */

@@ -76,6 +76,7 @@ Colours are CSS custom properties in an inline `<style>` element, so the SVG nee
 | `limit`   | Integer from 1 to 10 (top packages in `full` layout)                                               | `5`                                 |
 | `hide`    | Comma-separated `avatar`, `rating`, `delta`, `types`, `packages`                                   | —                                   |
 | `name`    | Custom display name (1 to 60 printable characters)                                                 | GitHub `owner`                      |
+| `icons`   | `true`, `false`; show bazaar package icons in top list (falls back to dots on failure)             | `false`                             |
 | `theme`   | `light`, `dark`, `auto`, `transparent`; PNG cards take the first two and `transparent`, not `auto` | `auto`, or `light` on the PNG route |
 | `width`   | Integer from 320 to 1600                                                                           | `540`                               |
 | `height`  | Integer from 140 to 1000; auto-sized to content when omitted                                       | Auto                                |

@@ -215,4 +215,28 @@ describe('developer profile card SVG', () => {
     expect(auto).toContain('Some Settings')
     expect(auto).toContain('一些设置')
   })
+
+  it('omits package icons by default, embeds them once when icons=true, and falls back to dots per row', () => {
+    const iconUri = 'data:image/png;base64,iVBORw0KGgo='
+    const withIcons: DeveloperProfile = {
+      ...sampleProfile,
+      packages: [{ ...sampleProfile.packages[0]!, icon: iconUri }, { ...sampleProfile.packages[1]! }],
+    }
+    // Disabled by default: every row renders its category dot.
+    const defaultCard = renderDeveloperCard(withIcons, { ...baseOptions, lang: 'en' })
+    expect(defaultCard).not.toContain('data-package-icon=')
+    expect(/<g data-package="some-settings-siyuan">.*?<\/g>/.exec(defaultCard)?.[0]).toContain('<circle ')
+
+    // Enabled via icons=true: icon emitted once outside <switch>, missing row falls back to dot.
+    const auto = renderDeveloperCard(withIcons, { ...baseOptions, icons: true })
+    expect(auto).toContain(`data-package-icon="some-settings-siyuan" href="${iconUri}"`)
+    expect(auto.match(/data-package-icon="some-settings-siyuan"/g)).toHaveLength(1)
+    expect(auto).not.toContain('data-package-icon="s3-usage-siyuan"')
+
+    const en = renderDeveloperCard(withIcons, { ...baseOptions, lang: 'en', icons: true })
+    const row1 = /<g data-package="some-settings-siyuan">.*?<\/g>/.exec(en)?.[0] ?? ''
+    const row2 = /<g data-package="s3-usage-siyuan">.*?<\/g>/.exec(en)?.[0] ?? ''
+    expect(row1).not.toContain('<circle ')
+    expect(row2).toContain('<circle ')
+  })
 })

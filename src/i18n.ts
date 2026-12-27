@@ -32,8 +32,8 @@ export const ERRORS = {
     zh: { message: '未知参数：{{name}}', hint: '请使用 metrics、theme、width、height、range、start、end、lang、title、legend、grid、area 或 updated。' },
   },
   unknownDeveloperParameter: {
-    en: { message: 'Unknown parameter: {{name}}', hint: 'Use layout, type, limit, hide, name, theme, lang, width, height, title or updated.' },
-    zh: { message: '未知参数：{{name}}', hint: '请使用 layout、type、limit、hide、name、theme、lang、width、height、title 或 updated。' },
+    en: { message: 'Unknown parameter: {{name}}', hint: 'Use layout, type, limit, hide, name, icons, theme, lang, width, height, title or updated.' },
+    zh: { message: '未知参数：{{name}}', hint: '请使用 layout、type、limit、hide、name、icons、theme、lang、width、height、title 或 updated。' },
   },
   repeatedParameter: {
     en: { message: 'Invalid {{name}}', hint: 'Provide one {{name}} parameter.' },

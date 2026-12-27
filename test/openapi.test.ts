@@ -164,6 +164,7 @@ describe('OpenAPI document', () => {
       limit: '3',
       hide: 'delta',
       name: 'Sample',
+      icons: 'true',
       theme: 'light',
       lang: 'zh',
       width: '540',

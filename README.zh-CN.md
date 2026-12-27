@@ -76,6 +76,7 @@ GET /api/png/developer/{owner}
 | `limit`   | 1 到 10 之间的整数（`full` 布局下展示的热门作品数量）                                     | `5`                        |
 | `hide`    | 逗号分隔的 `avatar`、`rating`、`delta`、`types`、`packages`                               | —                          |
 | `name`    | 自定义展示名称（1 到 60 个可打印字符）                                                    | GitHub `owner`             |
+| `icons`   | `true`、`false`；在热门作品列表显示集市包图标（缺失、超时或失败时回退为分类圆点）         | `false`                    |
 | `theme`   | `light`、`dark`、`auto`、`transparent`；PNG 接口支持前两个与 `transparent`，不支持 `auto` | `auto`，PNG 接口为 `light` |
 | `width`   | 320 到 1600 之间的整数                                                                    | `540`                      |
 | `height`  | 140 到 1000 之间的整数；省略时按内容自动计算高度                                          | 自动                       |

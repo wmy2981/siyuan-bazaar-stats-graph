@@ -14,10 +14,12 @@ Read at request time from the upstream package JSON and summary JSON, with raw s
 fallback for package charts. Package charts read the abbreviated history keys (`d` downloads,
 `a` average rating, `c` rating count, `x` the five-star histogram), plus `owner/repo` and the
 newest observation time shown as the update line. Developer profile cards read `summary.json`
-fields (`name`, `displayName`, `type`, `repo`, `downloads`, `downloadDelta24h`, `rating`,
-`ratingCountDelta24h`, and `publishedAt` / `updatedAt`) to aggregate totals, weighted ratings,
-category counts and top packages, plus localized `displayName` entries from the official
-SiYuan bazaar catalog (`stage/<type>.json`) when available. No other field is displayed.
+fields (`name`, `displayName`, `type`, `repo`, `iconURL`, `downloads`, `downloadDelta24h`,
+`rating`, `ratingCountDelta24h`, and `publishedAt` / `updatedAt`) to aggregate totals, weighted
+ratings, category counts and top packages (with package icons inlined as `data:` URIs when
+available, falling back to category dots), plus localized `displayName` entries from the
+official SiYuan bazaar catalog (`stage/<type>.json`) when available. No other field is
+displayed.
 
 ### Modifications
 

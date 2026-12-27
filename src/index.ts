@@ -13,7 +13,7 @@ import { renderAutoErrorChart, renderChart, renderErrorChart, type ChartOptions 
 import demoHtml from './demo/demo.html?raw'
 import demoScript from './demo/demo.js?raw'
 import demoStyles from './demo/demo.css?raw'
-import { ChartError, loadAvatar, loadDeveloper, loadLocalizedNames, loadPackage } from './data'
+import { ChartError, loadAvatar, loadDeveloper, loadLocalizedNames, loadPackage, loadPackageIcons } from './data'
 import { renderDeveloperCard, type DeveloperCardOptions } from './developer'
 import docsHtml from './docs/swagger.html?raw'
 import docsScript from './docs/swagger.js?raw'
@@ -218,16 +218,21 @@ export default {
           loadDeveloper(devMatch![1]!, options.types),
           needAvatar ? loadAvatar(devMatch![1]!) : Promise.resolve(undefined),
         ])
-        const needTopNames = options.layout === 'full' && !options.hide.includes('packages') && profile.packages.length > 0
-        const localizedNames = needTopNames ? await loadLocalizedNames(profile.packages.slice(0, options.limit)) : undefined
+        const needTopList = options.layout === 'full' && !options.hide.includes('packages') && profile.packages.length > 0
+        const topPackages = needTopList ? profile.packages.slice(0, options.limit) : []
+        const needIcons = needTopList && options.icons === true
+        const [localizedNames, packageIcons] = needTopList
+          ? await Promise.all([loadLocalizedNames(topPackages), needIcons ? loadPackageIcons(topPackages) : Promise.resolve(undefined)])
+          : [undefined, undefined]
         const enriched = {
           ...profile,
           ...(avatar ? { avatar } : {}),
-          ...(localizedNames
+          ...(localizedNames || packageIcons
             ? {
                 packages: profile.packages.map((pkg) => {
-                  const displayNames = localizedNames.get(pkg.name)
-                  return displayNames ? { ...pkg, displayNames } : pkg
+                  const displayNames = localizedNames?.get(pkg.name)
+                  const icon = packageIcons?.get(pkg.name)
+                  return displayNames || icon ? { ...pkg, ...(displayNames ? { displayNames } : {}), ...(icon ? { icon } : {}) } : pkg
                 }),
               }
             : {}),

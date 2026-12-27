@@ -86,6 +86,7 @@
       'field.sectionsHint': 'Toggle optional sections on the developer card.',
       'toggle.title': 'Title',
       'toggle.avatar': 'Avatar',
+      'toggle.icons': 'Icons',
       'toggle.legend': 'Legend',
       'toggle.grid': 'Grid',
       'toggle.area': 'Area fill',
@@ -202,6 +203,7 @@
       'field.sectionsHint': '控制开发者卡片上各区块的显示与隐藏。',
       'toggle.title': '标题',
       'toggle.avatar': '头像',
+      'toggle.icons': '包图标',
       'toggle.legend': '图例',
       'toggle.grid': '网格',
       'toggle.area': '面积填充',
@@ -796,6 +798,7 @@
     if (layout === 'full' && limit !== devDefaults.limit) params.set('limit', String(limit))
     if (hide.length) params.set('hide', hide.join(','))
     if (displayName) params.set('name', displayName)
+    if (form.elements.devIcons?.checked) params.set('icons', 'true')
     if (theme !== 'auto') params.set('theme', theme)
     if (width !== devDefaults.width) params.set('width', String(width))
     if (height !== undefined) params.set('height', String(height))
