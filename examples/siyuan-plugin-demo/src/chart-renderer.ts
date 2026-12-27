@@ -173,7 +173,7 @@ export function renderChartView(
 
         const actions = el("div", "sbs-demo-pkg-actions");
         if (owner && options.onSelectDeveloper) {
-            const devBtn = el("button", "b3-button b3-button--outline sbs-demo-btn-sm");
+            const devBtn = el("button", "b3-button b3-button--text sbs-demo-btn-sm sbs-demo-soft-btn");
             devBtn.type = "button";
             devBtn.appendChild(createSiYuanIcon("iconAccount", "sbs-demo-btn-icon"));
             devBtn.appendChild(el("span", "", i18n.viewDeveloper || "Developer"));
@@ -182,7 +182,7 @@ export function renderChartView(
             disposers.push(() => devBtn.removeEventListener("click", onDevClick));
             actions.appendChild(devBtn);
         }
-        const ghLink = createExternalLink(data.package.repoUrl, "b3-button b3-button--outline sbs-demo-btn-sm", "");
+        const ghLink = createExternalLink(data.package.repoUrl, "b3-button b3-button--text sbs-demo-btn-sm sbs-demo-soft-btn", "");
         ghLink.appendChild(createSiYuanIcon("iconLink", "sbs-demo-btn-icon"));
         ghLink.appendChild(el("span", "", i18n.openGitHub || "GitHub"));
         actions.appendChild(ghLink);
@@ -196,26 +196,28 @@ export function renderChartView(
 
     // 累计下载量
     const kpiDl = el("div", "sbs-demo-card sbs-demo-kpi");
-    kpiDl.appendChild(el("div", "sbs-demo-kpi-label", i18n.kpiDownloads || "Downloads"));
-    const dlValRow = el("div", "sbs-demo-kpi-value-row");
-    dlValRow.appendChild(el("span", "sbs-demo-kpi-value sbs-demo-color-primary", formatInt(data.current.downloads)));
+    const dlHead = el("div", "sbs-demo-kpi-head");
+    dlHead.appendChild(el("span", "sbs-demo-kpi-label", i18n.kpiDownloads || "Downloads"));
     if (options.showDelta && data.current.downloadDelta24h !== null) {
         const deltaText = formatSignedInt(data.current.downloadDelta24h);
         const cls = data.current.downloadDelta24h > 0
             ? "sbs-demo-delta sbs-demo-delta--up"
             : "sbs-demo-delta";
-        dlValRow.appendChild(el("span", cls, `${deltaText} / 24h`));
+        dlHead.appendChild(el("span", cls, `${deltaText} / 24h`));
     }
-    kpiDl.appendChild(dlValRow);
+    kpiDl.appendChild(dlHead);
+    kpiDl.appendChild(el("div", "sbs-demo-kpi-value sbs-demo-color-primary", formatInt(data.current.downloads)));
+    if (data.summary.downloads?.start !== null && data.summary.downloads?.start !== undefined) {
+        kpiDl.appendChild(el("div", "sbs-demo-kpi-sub", `${formatInt(data.summary.downloads.start)} → ${formatInt(data.current.downloads)}`));
+    }
     kpiGrid.appendChild(kpiDl);
 
     // 区间变化
     const kpiRange = el("div", "sbs-demo-card sbs-demo-kpi");
-    kpiRange.appendChild(el("div", "sbs-demo-kpi-label", i18n.kpiRangeDelta || "Window Change"));
+    kpiRange.appendChild(el("div", "sbs-demo-kpi-head", "")).appendChild(el("span", "sbs-demo-kpi-label", i18n.kpiRangeDelta || "Window Change"));
     const dlStats = data.summary.downloads;
-    const rangeRow = el("div", "sbs-demo-kpi-value-row");
     if (dlStats && dlStats.delta !== null) {
-        rangeRow.appendChild(el("span", "sbs-demo-kpi-value", formatSignedInt(dlStats.delta)));
+        kpiRange.appendChild(el("div", "sbs-demo-kpi-value", formatSignedInt(dlStats.delta)));
         const subParts: string[] = [];
         if (dlStats.deltaPercent !== null) {
             subParts.push(`${dlStats.deltaPercent >= 0 ? "+" : ""}${dlStats.deltaPercent.toFixed(1)}%`);
@@ -224,39 +226,37 @@ export function renderChartView(
             subParts.push(`${dlStats.averagePerDay.toFixed(1)}${i18n.kpiDailyAvg || "/day"}`);
         }
         if (subParts.length > 0) {
-            rangeRow.appendChild(el("span", "sbs-demo-kpi-sub", subParts.join(" · ")));
+            kpiRange.appendChild(el("div", "sbs-demo-kpi-sub", subParts.join(" · ")));
         }
     } else {
-        rangeRow.appendChild(el("span", "sbs-demo-kpi-value", "—"));
+        kpiRange.appendChild(el("div", "sbs-demo-kpi-value", "—"));
     }
-    kpiRange.appendChild(rangeRow);
     kpiGrid.appendChild(kpiRange);
 
     // 评分与人数
     const kpiRating = el("div", "sbs-demo-card sbs-demo-kpi");
-    kpiRating.appendChild(el("div", "sbs-demo-kpi-label", i18n.kpiRating || "Rating"));
-    const ratingRow = el("div", "sbs-demo-kpi-value-row");
-    if (data.current.rating) {
-        ratingRow.appendChild(el("span", "sbs-demo-kpi-value sbs-demo-color-secondary", `${data.current.rating.average.toFixed(2)} ★`));
-        const ratingSub = `${formatInt(data.current.rating.count)} ${i18n.kpiRatingsCount || "ratings"}`;
-        ratingRow.appendChild(el("span", "sbs-demo-kpi-sub", ratingSub));
-        if (options.showDelta && data.current.ratingCountDelta24h !== null && data.current.ratingCountDelta24h !== 0) {
-            ratingRow.appendChild(el("span", "sbs-demo-delta sbs-demo-delta--up", `${formatSignedInt(data.current.ratingCountDelta24h)} / 24h`));
-        }
-    } else {
-        ratingRow.appendChild(el("span", "sbs-demo-kpi-value sbs-demo-muted", i18n.kpiUnrated || "Unrated"));
+    const ratingHead = el("div", "sbs-demo-kpi-head");
+    ratingHead.appendChild(el("span", "sbs-demo-kpi-label", i18n.kpiRating || "Rating"));
+    if (options.showDelta && data.current.rating && data.current.ratingCountDelta24h !== null && data.current.ratingCountDelta24h !== 0) {
+        ratingHead.appendChild(el("span", "sbs-demo-delta sbs-demo-delta--up", `${formatSignedInt(data.current.ratingCountDelta24h)} / 24h`));
     }
-    kpiRating.appendChild(ratingRow);
+    kpiRating.appendChild(ratingHead);
+    if (data.current.rating) {
+        kpiRating.appendChild(el("div", "sbs-demo-kpi-value sbs-demo-color-secondary", `${data.current.rating.average.toFixed(2)} ★`));
+        kpiRating.appendChild(el("div", "sbs-demo-kpi-sub", `${formatInt(data.current.rating.count)} ${i18n.kpiRatingsCount || "ratings"}`));
+    } else {
+        kpiRating.appendChild(el("div", "sbs-demo-kpi-value sbs-demo-muted", i18n.kpiUnrated || "Unrated"));
+    }
     kpiGrid.appendChild(kpiRating);
 
     // 观测记录与跨度
     const kpiObs = el("div", "sbs-demo-card sbs-demo-kpi");
-    kpiObs.appendChild(el("div", "sbs-demo-kpi-label", i18n.kpiPoints || "Observations"));
-    const obsRow = el("div", "sbs-demo-kpi-value-row");
-    obsRow.appendChild(el("span", "sbs-demo-kpi-value", formatInt(data.summary.observedPoints)));
+    kpiObs.appendChild(el("div", "sbs-demo-kpi-head")).appendChild(el("span", "sbs-demo-kpi-label", i18n.kpiPoints || "Observations"));
+    kpiObs.appendChild(el("div", "sbs-demo-kpi-value", formatInt(data.summary.observedPoints)));
     const spanText = `${Math.round(data.summary.spanDays)} ${i18n.kpiSpanDays || "days"}`;
-    obsRow.appendChild(el("span", "sbs-demo-kpi-sub", `${spanText} (${formatInt(data.summary.fullHistory.pointCount)} total)`));
-    kpiObs.appendChild(obsRow);
+    const totalTpl = i18n.kpiTotalCount || "{n} total";
+    const totalText = totalTpl.replace("{n}", formatInt(data.summary.fullHistory.pointCount));
+    kpiObs.appendChild(el("div", "sbs-demo-kpi-sub", `${spanText} · ${totalText}`));
     kpiGrid.appendChild(kpiObs);
 
     root.appendChild(kpiGrid);
@@ -435,8 +435,8 @@ function buildInteractiveSvg(
     const primaryVisual = visuals[0];
     if (options.showArea && primaryVisual) {
         const grad = svgEl("linearGradient", {id: gradId, x1: "0", y1: "0", x2: "0", y2: "1"});
-        grad.appendChild(svgEl("stop", {offset: "0%", "stop-color": primaryVisual.colorVar, "stop-opacity": "0.24"}));
-        grad.appendChild(svgEl("stop", {offset: "100%", "stop-color": primaryVisual.colorVar, "stop-opacity": "0.02"}));
+        grad.appendChild(svgEl("stop", {offset: "0%", "stop-color": primaryVisual.colorVar, "stop-opacity": "0.16"}));
+        grad.appendChild(svgEl("stop", {offset: "100%", "stop-color": primaryVisual.colorVar, "stop-opacity": "0"}));
         defs.appendChild(grad);
     }
     svg.appendChild(defs);
@@ -559,10 +559,10 @@ function buildInteractiveSvg(
                     d,
                     fill: "none",
                     stroke: visual.colorVar,
-                    "stroke-width": idx === 0 ? 2.2 : 1.9,
+                    "stroke-width": idx === 0 ? 2.4 : 2,
                     "stroke-linecap": "round",
                     "stroke-linejoin": "round",
-                    ...(visual.metric === "ratings" ? {"stroke-dasharray": "5 3"} : {}),
+                    ...(visual.metric === "ratings" ? {"stroke-dasharray": "4 3"} : {}),
                 }));
             } else if (seg.length === 1) {
                 seriesGroup.appendChild(svgEl("circle", {

@@ -89,7 +89,7 @@ function createIconButton(
     iconId: string,
     title: string,
     text = "",
-    extraClass = "b3-button--outline",
+    extraClass = "b3-button--text sbs-demo-tool-btn",
 ): HTMLButtonElement {
     const btn = el("button", `b3-button ${extraClass} sbs-demo-btn-sm`);
     btn.type = "button";
@@ -223,7 +223,7 @@ export function createStatsPanel(options: {
         if (url) {
             card.appendChild(el("code", "sbs-demo-code sbs-demo-error-url", url));
         }
-        const retryBtn = createIconButton("iconRefresh", i18n.retry || "Retry", i18n.retry || "Retry", "b3-button--text");
+        const retryBtn = createIconButton("iconRefresh", i18n.retry || "Retry", i18n.retry || "Retry", "sbs-demo-btn-primary");
         retryBtn.addEventListener("click", () => {
             void loadCurrentView(true);
         });
@@ -686,7 +686,7 @@ export function createStatsPanel(options: {
 
         // 参数栏底部操作：保存为默认 / 恢复默认
         const footer = el("div", "sbs-demo-params-footer");
-        const saveBtn = el("button", "b3-button b3-button--text sbs-demo-btn-sm", i18n.saveAsDefault || "Save as Default");
+        const saveBtn = el("button", "b3-button sbs-demo-btn-sm sbs-demo-btn-primary", i18n.saveAsDefault || "Save as Default");
         saveBtn.type = "button";
         saveBtn.addEventListener("click", () => {
             const candidate = normalizeSettings({...state, defaultView: activeView});
@@ -700,7 +700,7 @@ export function createStatsPanel(options: {
             });
         });
 
-        const resetBtn = el("button", "b3-button b3-button--outline sbs-demo-btn-sm", i18n.resetParams || "Reset");
+        const resetBtn = el("button", "b3-button b3-button--text sbs-demo-btn-sm sbs-demo-soft-btn", i18n.resetParams || "Reset");
         resetBtn.type = "button";
         resetBtn.addEventListener("click", () => {
             state = normalizeSettings(options.getSettings());
@@ -819,15 +819,15 @@ export function createStatsPanel(options: {
         targetInput.className = "b3-text-field sbs-demo-target-input";
         targetForm.appendChild(targetInput);
 
-        const queryBtn = createIconButton("iconSearch", i18n.query || "Load", mobile ? "" : (i18n.query || "Load"), "b3-button--text");
+        const queryBtn = createIconButton("iconSearch", i18n.query || "Load", mobile ? "" : (i18n.query || "Load"), "sbs-demo-btn-primary");
         targetForm.appendChild(queryBtn);
         toolbar.appendChild(targetForm);
 
         const actionGroup = el("div", "sbs-demo-toolbar-actions");
-        const refreshBtn = createIconButton("iconRefresh", i18n.refresh || "Refresh");
-        const paramsToggleBtn = createIconButton("iconFilter", i18n.toggleParams || "Parameters", mobile ? "" : (i18n.toggleParams || "Parameters"));
-        const copyUrlBtn = createIconButton("iconCopy", i18n.copyApiUrl || "Copy JSON URL");
-        const settingsBtn = createIconButton("iconSettings", i18n.openSettings || "Settings");
+        const refreshBtn = createIconButton("iconRefresh", i18n.refresh || "Refresh", "", "b3-button--text sbs-demo-tool-btn sbs-demo-tool-btn--icon");
+        const paramsToggleBtn = createIconButton("iconFilter", i18n.toggleParams || "Parameters", mobile ? "" : (i18n.toggleParams || "Parameters"), "b3-button--text sbs-demo-tool-btn");
+        const copyUrlBtn = createIconButton("iconCopy", i18n.copyApiUrl || "Copy JSON URL", "", "b3-button--text sbs-demo-tool-btn sbs-demo-tool-btn--icon");
+        const settingsBtn = createIconButton("iconSettings", i18n.openSettings || "Settings", "", "b3-button--text sbs-demo-tool-btn sbs-demo-tool-btn--icon");
         actionGroup.appendChild(refreshBtn);
         actionGroup.appendChild(paramsToggleBtn);
         actionGroup.appendChild(copyUrlBtn);

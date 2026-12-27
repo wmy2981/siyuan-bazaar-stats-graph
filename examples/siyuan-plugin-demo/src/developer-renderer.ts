@@ -163,7 +163,7 @@ export function renderDeveloperView(
         profile.appendChild(identity);
         header.appendChild(profile);
 
-        const ghLink = createExternalLink(data.developer.profileUrl, "b3-button b3-button--outline sbs-demo-btn-sm", "");
+        const ghLink = createExternalLink(data.developer.profileUrl, "b3-button b3-button--text sbs-demo-btn-sm sbs-demo-soft-btn", "");
         ghLink.appendChild(createSiYuanIcon("iconLink", "sbs-demo-btn-icon"));
         ghLink.appendChild(el("span", "", i18n.openGitHub || "GitHub"));
         header.appendChild(ghLink);
@@ -176,55 +176,54 @@ export function renderDeveloperView(
 
     // 总下载量
     const kpiDownloads = el("div", "sbs-demo-card sbs-demo-kpi");
-    kpiDownloads.appendChild(el("div", "sbs-demo-kpi-label", i18n.devTotalDownloads || "Total Downloads"));
-    const dlRow = el("div", "sbs-demo-kpi-value-row");
-    dlRow.appendChild(el("span", "sbs-demo-kpi-value sbs-demo-color-primary", formatInt(data.summary.totalDownloads)));
+    const dlHead = el("div", "sbs-demo-kpi-head");
+    dlHead.appendChild(el("span", "sbs-demo-kpi-label", i18n.devTotalDownloads || "Total Downloads"));
     if (!hidden.has("delta") && data.summary.downloadDelta24h !== null) {
         const cls = data.summary.downloadDelta24h > 0 ? "sbs-demo-delta sbs-demo-delta--up" : "sbs-demo-delta";
-        dlRow.appendChild(el("span", cls, `${formatSignedInt(data.summary.downloadDelta24h)} / 24h`));
+        dlHead.appendChild(el("span", cls, `${formatSignedInt(data.summary.downloadDelta24h)} / 24h`));
     }
-    kpiDownloads.appendChild(dlRow);
+    kpiDownloads.appendChild(dlHead);
+    kpiDownloads.appendChild(el("div", "sbs-demo-kpi-value sbs-demo-color-primary", formatInt(data.summary.totalDownloads)));
+    if (data.summary.topPackage) {
+        kpiDownloads.appendChild(el("div", "sbs-demo-kpi-sub", `${i18n.devTopPackage || "Top"}: ${data.summary.topPackage.displayName}`));
+    }
     kpiGrid.appendChild(kpiDownloads);
 
     // 作品总数 & 篇均下载
     const kpiPackages = el("div", "sbs-demo-card sbs-demo-kpi");
-    kpiPackages.appendChild(el("div", "sbs-demo-kpi-label", i18n.devPackages || "Packages"));
-    const pkgRow = el("div", "sbs-demo-kpi-value-row");
-    pkgRow.appendChild(el("span", "sbs-demo-kpi-value", formatInt(data.summary.packageCount)));
-    pkgRow.appendChild(el(
-        "span",
+    kpiPackages.appendChild(el("div", "sbs-demo-kpi-head")).appendChild(el("span", "sbs-demo-kpi-label", i18n.devPackages || "Packages"));
+    kpiPackages.appendChild(el("div", "sbs-demo-kpi-value", formatInt(data.summary.packageCount)));
+    kpiPackages.appendChild(el(
+        "div",
         "sbs-demo-kpi-sub",
         `${i18n.devAvgDownloads || "Avg"}: ${formatInt(data.summary.averageDownloadsPerPackage)}`,
     ));
-    kpiPackages.appendChild(pkgRow);
     kpiGrid.appendChild(kpiPackages);
 
     // 汇总评分
     if (!hidden.has("rating")) {
         const kpiRating = el("div", "sbs-demo-card sbs-demo-kpi");
-        kpiRating.appendChild(el("div", "sbs-demo-kpi-label", i18n.kpiRating || "Rating"));
-        const ratingRow = el("div", "sbs-demo-kpi-value-row");
-        if (data.summary.rating) {
-            ratingRow.appendChild(el("span", "sbs-demo-kpi-value sbs-demo-color-secondary", `${data.summary.rating.average.toFixed(2)} ★`));
-            ratingRow.appendChild(el("span", "sbs-demo-kpi-sub", `${formatInt(data.summary.rating.count)} ${i18n.kpiRatingsCount || "ratings"}`));
-            if (!hidden.has("delta") && data.summary.ratingCountDelta24h !== null && data.summary.ratingCountDelta24h !== 0) {
-                ratingRow.appendChild(el("span", "sbs-demo-delta sbs-demo-delta--up", `${formatSignedInt(data.summary.ratingCountDelta24h)} / 24h`));
-            }
-        } else {
-            ratingRow.appendChild(el("span", "sbs-demo-kpi-value sbs-demo-muted", i18n.kpiUnrated || "Unrated"));
+        const ratingHead = el("div", "sbs-demo-kpi-head");
+        ratingHead.appendChild(el("span", "sbs-demo-kpi-label", i18n.kpiRating || "Rating"));
+        if (!hidden.has("delta") && data.summary.rating && data.summary.ratingCountDelta24h !== null && data.summary.ratingCountDelta24h !== 0) {
+            ratingHead.appendChild(el("span", "sbs-demo-delta sbs-demo-delta--up", `${formatSignedInt(data.summary.ratingCountDelta24h)} / 24h`));
         }
-        kpiRating.appendChild(ratingRow);
+        kpiRating.appendChild(ratingHead);
+        if (data.summary.rating) {
+            kpiRating.appendChild(el("div", "sbs-demo-kpi-value sbs-demo-color-secondary", `${data.summary.rating.average.toFixed(2)} ★`));
+            kpiRating.appendChild(el("div", "sbs-demo-kpi-sub", `${formatInt(data.summary.rating.count)} ${i18n.kpiRatingsCount || "ratings"}`));
+        } else {
+            kpiRating.appendChild(el("div", "sbs-demo-kpi-value sbs-demo-muted", i18n.kpiUnrated || "Unrated"));
+        }
         kpiGrid.appendChild(kpiRating);
 
         // 已评分作品数
         const kpiRated = el("div", "sbs-demo-card sbs-demo-kpi");
-        kpiRated.appendChild(el("div", "sbs-demo-kpi-label", i18n.devRatedPackages || "Rated Packages"));
-        const ratedRow = el("div", "sbs-demo-kpi-value-row");
-        ratedRow.appendChild(el("span", "sbs-demo-kpi-value", `${data.summary.ratedPackageCount} / ${data.summary.packageCount}`));
+        kpiRated.appendChild(el("div", "sbs-demo-kpi-head")).appendChild(el("span", "sbs-demo-kpi-label", i18n.devRatedPackages || "Rated Packages"));
+        kpiRated.appendChild(el("div", "sbs-demo-kpi-value", `${data.summary.ratedPackageCount} / ${data.summary.packageCount}`));
         if (data.summary.topPackage) {
-            ratedRow.appendChild(el("span", "sbs-demo-kpi-sub", `Top: ${data.summary.topPackage.displayName}`));
+            kpiRated.appendChild(el("div", "sbs-demo-kpi-sub", `${i18n.devTopPackage || "Top"}: ${data.summary.topPackage.displayName}`));
         }
-        kpiRated.appendChild(ratedRow);
         kpiGrid.appendChild(kpiRated);
     }
 
@@ -282,7 +281,7 @@ export function renderDeveloperView(
                     item.removeEventListener("keydown", onKeyDown);
                 });
 
-                item.appendChild(el("span", "sbs-demo-pkg-rank", `#${pkg.rank}`));
+                item.appendChild(el("span", `sbs-demo-pkg-rank${pkg.rank === 1 ? " sbs-demo-pkg-rank--top" : ""}`, `#${pkg.rank}`));
 
                 if (options.showIcons) {
                     const iconBox = el("div", "sbs-demo-pkg-row-icon");
