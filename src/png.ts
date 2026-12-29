@@ -26,7 +26,11 @@ import { loadFonts, type ResolvedLanguage } from './fonts'
 /** initWasm may only run once per isolate, so the promise is memoised. */
 let initialised: Promise<void> | undefined
 
-const ensureResvg = (): Promise<void> => (initialised ??= initWasm(resvgWasm))
+const ensureResvg = (): Promise<void> =>
+  (initialised ??= initWasm(resvgWasm).catch((cause) => {
+    initialised = undefined
+    throw cause
+  }))
 
 /**
  * Rasterise one complete SVG document at its natural size.

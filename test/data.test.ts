@@ -457,4 +457,89 @@ describe('developer data', () => {
       descriptions: { en: 'Alpha description', zh: 'Alpha 描述' },
     })
   })
+
+  it('blocks icon and avatar redirects to disallowed hosts while allowing GitHub avatar redirects', async () => {
+    const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47])
+    const fetched: string[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input)
+      fetched.push(url)
+      if (url === 'https://oss.b3logfile.com/package/owner/open-redirect@1/icon.png') {
+        return new Response(null, { status: 302, headers: { Location: 'https://evil.example/secret.png' } })
+      }
+      if (url === 'https://github.com/gooduser.png?size=64') {
+        return new Response(null, { status: 302, headers: { Location: 'https://avatars.githubusercontent.com/u/123?s=64' } })
+      }
+      if (url === 'https://avatars.githubusercontent.com/u/123?s=64') {
+        return new Response(pngBytes, { headers: { 'Content-Type': 'image/png' } })
+      }
+      if (url === 'https://github.com/badredirect.png?size=64') {
+        return new Response(null, { status: 302, headers: { Location: 'https://evil.example/avatar.png' } })
+      }
+      return new Response('not found', { status: 404 })
+    })
+
+    const icons = await loadPackageIcons([
+      {
+        name: 'open-redirect',
+        displayName: 'Redirect',
+        iconURL: 'https://oss.b3logfile.com/package/owner/open-redirect@1/icon.png',
+        type: 'plugins',
+        repo: 'owner/open-redirect',
+        downloads: 10,
+        ratingCount: 0,
+      },
+    ])
+    expect(icons.has('open-redirect')).toBe(false)
+    expect(await loadAvatar('gooduser')).toBe('data:image/png;base64,iVBORw==')
+    expect(await loadAvatar('badredirect')).toBeUndefined()
+    expect(fetched.some((url) => url.includes('evil.example'))).toBe(false)
+  })
+
+  it('cancels chunked raster responses immediately once the byte cap is exceeded', async () => {
+    let pulledChunks = 0
+    let canceled = false
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulledChunks++
+        controller.enqueue(new Uint8Array(40 * 1024))
+      },
+      cancel() {
+        canceled = true
+      },
+    })
+    mockFetch({
+      'https://github.com/chunkedhuge.png?size=64': () => new Response(stream, { headers: { 'Content-Type': 'image/png' } }),
+    })
+    expect(await loadAvatar('chunkedhuge')).toBeUndefined()
+    expect(canceled).toBe(true)
+    // 128 KiB cap is exceeded on the 4th 40 KiB chunk (160 KiB); reader stops immediately.
+    expect(pulledChunks).toBeLessThanOrEqual(5)
+  })
+
+  it('streams multi-chunk monthly JSONL snapshots split mid-line', async () => {
+    const encoder = new TextEncoder()
+    const payload = [
+      JSON.stringify({ t: 10, full: true, p: { sample: { d: 5, x: [0, 0, 0, 0, 1] } } }),
+      JSON.stringify({ t: 20, p: { sample: { d: 8 } } }),
+    ].join('\n')
+    const midpoint = Math.floor(payload.length / 2)
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(encoder.encode(payload.slice(0, midpoint)))
+        controller.enqueue(encoder.encode(payload.slice(midpoint)))
+        controller.close()
+      },
+    })
+    mockFetch({
+      'https://github.mytemos.com/siyuan-bazaar-stats/data/summary.json': () => Response.json(summary),
+      'https://github.mytemos.com/siyuan-bazaar-stats/data/packages/sample.json': () => new Response('down', { status: 503 }),
+      'https://raw.githubusercontent.com/TCOTC/siyuan-bazaar-stats/main/data/snapshots/2026-10.jsonl': () => new Response(stream),
+    })
+    const result = await loadPackage('owner/repo')
+    expect(result.history).toEqual([
+      { t: 10_000, d: 5, a: 5, c: 1 },
+      { t: 20_000, d: 8, a: 5, c: 1 },
+    ])
+  })
 })

@@ -423,6 +423,18 @@ describe('Developer Profile Card Worker', () => {
     expect(fetchedUrls.some((url) => url.includes('github.com/owner.png'))).toBe(false)
   })
 
+  it('does not fetch a GitHub avatar for an unknown developer', async () => {
+    const callsBefore = vi.mocked(fetch).mock.calls.length
+    const response = await worker.fetch(new Request('https://charts.test/api/developer/nonexistent-user-xyz?lang=en'))
+    expect(response.headers.get('x-chart-status')).toBe('error')
+    expect(await response.text()).toContain('Developer not found')
+    const fetchedUrls = vi
+      .mocked(fetch)
+      .mock.calls.slice(callsBefore)
+      .map(([input]) => String(input))
+    expect(fetchedUrls.some((url) => url.includes('github.com/nonexistent-user-xyz.png'))).toBe(false)
+  })
+
   it('matches package display names to the requested card language', async () => {
     const original = vi.mocked(fetch).getMockImplementation()!
     vi.mocked(fetch).mockImplementation(async (input, init) => {

@@ -25,13 +25,14 @@ const PACKAGE_URL = 'https://siyuan-bazaar-stats.mytemos.com/data/packages/'
 const PACKAGE_MIRROR_URL = 'https://github.mytemos.com/siyuan-bazaar-stats/data/packages/'
 /** Raw monthly snapshots in TCOTC/siyuan-bazaar-stats; the last-resort source. */
 const RAW_URL = 'https://raw.githubusercontent.com/TCOTC/siyuan-bazaar-stats/main/data/snapshots'
-/** Cap on one monthly snapshot. A body is read whole before it is parsed, so the
- * cap keeps a single file well inside the Worker memory budget: the
- * `content-length` header is checked when the host sends one, and the decoded
- * text is measured otherwise, because raw.githubusercontent.com streams without
- * it.
- */
+/** Cap on one monthly snapshot, enforced incrementally while streaming chunks. */
 const MAX_SNAPSHOT_BYTES = 24 * 1024 * 1024
+/** Cap on a single JSON artifact (summary, detail, catalog) to prevent unbounded buffering. */
+const MAX_JSON_BYTES = 16 * 1024 * 1024
+/** Maximum number of monthly snapshot files fetched concurrently during fallback replay. */
+const SNAPSHOT_CONCURRENCY = 3
+/** Maximum redirect hops followed when fetching allowlisted inline raster images. */
+const MAX_REDIRECTS = 3
 /** Cap on a fetched GitHub avatar so an oversized image never bloats an SVG card. */
 const MAX_AVATAR_BYTES = 128 * 1024
 /** Cap on a fetched bazaar package icon so oversized icons fall back cleanly. */
@@ -293,12 +294,69 @@ async function get(url: string, timeout = 15_000): Promise<Response> {
   }
 }
 
+/**
+ * Read a response body incrementally while enforcing a hard byte cap.
+ *
+ * Checks `content-length` up front and cancels the underlying stream as soon as
+ * accumulated bytes exceed `maxBytes`, preventing chunked or oversized bodies
+ * from exhausting Worker isolate memory.
+ */
+export async function readBytesWithLimit(response: Response, maxBytes: number): Promise<Uint8Array | undefined> {
+  const lengthHeader = response.headers.get('content-length')
+  if (lengthHeader !== null) {
+    const declared = Number(lengthHeader)
+    if (Number.isFinite(declared) && declared > maxBytes) {
+      await response.body?.cancel().catch(() => {})
+      return undefined
+    }
+  }
+  if (!response.body) {
+    try {
+      const bytes = new Uint8Array(await response.arrayBuffer())
+      return bytes.byteLength <= maxBytes ? bytes : undefined
+    } catch {
+      return undefined
+    }
+  }
+  const reader = response.body.getReader()
+  const chunks: Uint8Array[] = []
+  let total = 0
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      if (!value?.byteLength) continue
+      total += value.byteLength
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {})
+        return undefined
+      }
+      chunks.push(value)
+    }
+  } catch {
+    await reader.cancel().catch(() => {})
+    return undefined
+  }
+  const out = new Uint8Array(total)
+  let offset = 0
+  for (const chunk of chunks) {
+    out.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  return out
+}
+
 /** Fetch and parse JSON, mapping transport, status and parse failures to their own codes. */
 async function json<T>(url: string): Promise<T> {
   const response = await get(url)
-  if (!response.ok) throw new ChartError('dataSourceError', { status: response.status })
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => {})
+    throw new ChartError('dataSourceError', { status: response.status })
+  }
+  const bytes = await readBytesWithLimit(response, MAX_JSON_BYTES)
+  if (!bytes) throw new ChartError('dataSourceInvalid')
   try {
-    return (await response.json()) as T
+    return JSON.parse(new TextDecoder().decode(bytes)) as T
   } catch {
     throw new ChartError('dataSourceInvalid')
   }
@@ -623,41 +681,109 @@ function avatarMimeType(header: string | null): string | undefined {
   return mime && AVATAR_MIME_TYPES.has(mime) ? mime : undefined
 }
 
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308])
+
+/** Validate that a GitHub avatar URL (or redirect hop) stays on HTTPS GitHub avatar hosts. */
+function isAllowedAvatarUrl(raw: string | undefined): raw is string {
+  if (!raw) return false
+  try {
+    const parsed = new URL(raw)
+    if (parsed.protocol !== 'https:') return false
+    return (
+      parsed.hostname === 'github.com' || parsed.hostname === 'avatars.githubusercontent.com' || /^avatars\d+\.githubusercontent\.com$/.test(parsed.hostname)
+    )
+  } catch {
+    return false
+  }
+}
+
+/** Validate that a package icon URL uses HTTPS on an allowed SiYuan bazaar host. */
+function isAllowedIconUrl(raw: string | undefined): raw is string {
+  if (!raw) return false
+  try {
+    const parsed = new URL(raw)
+    return parsed.protocol === 'https:' && ICON_ALLOWED_HOSTS.has(parsed.hostname)
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Fetch an image URL with `redirect: 'manual'` and validate every redirect hop
+ * against `isAllowed` so an open redirect on an allowlisted host cannot bypass
+ * SSRF host restrictions.
+ */
+async function fetchWithAllowedRedirects(
+  initialUrl: string,
+  isAllowed: (url: string | undefined) => url is string,
+  headers: Record<string, string>,
+  timeout: number,
+): Promise<Response | undefined> {
+  let currentUrl = initialUrl
+  const signal = AbortSignal.timeout(timeout)
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+    if (!isAllowed(currentUrl)) return undefined
+    let response: Response
+    try {
+      response = await fetch(currentUrl, { signal, headers, redirect: 'manual' })
+    } catch {
+      return undefined
+    }
+    if (!REDIRECT_STATUSES.has(response.status)) return response
+    const location = response.headers.get('location')
+    await response.body?.cancel().catch(() => {})
+    if (!location) return undefined
+    let nextUrl: string
+    try {
+      nextUrl = new URL(location, currentUrl).toString()
+    } catch {
+      return undefined
+    }
+    if (!isAllowed(nextUrl)) return undefined
+    currentUrl = nextUrl
+  }
+  return undefined
+}
+
 /** Best-effort cached raster fetch encoded as an inline base64 data URI. */
-async function loadInlineRaster(url: string, maxBytes: number, cacheControl: string, timeout: number): Promise<string | undefined> {
+async function loadInlineRaster(
+  url: string,
+  maxBytes: number,
+  cacheControl: string,
+  timeout: number,
+  isAllowed: (candidate: string | undefined) => candidate is string,
+): Promise<string | undefined> {
+  if (!isAllowed(url)) return undefined
   try {
     const hit = await caches.default.match(url)
     if (hit) {
       const mime = avatarMimeType(hit.headers.get('content-type'))
-      const bytes = new Uint8Array(await hit.arrayBuffer())
-      if (mime && bytes.length > 0 && bytes.length <= maxBytes) {
+      const bytes = await readBytesWithLimit(hit, maxBytes)
+      if (mime && bytes && bytes.length > 0) {
         return `data:${mime};base64,${bytesToBase64(bytes)}`
       }
     }
   } catch {
     /* fall through to network */
   }
-  let response: Response
-  try {
-    response = await fetch(url, {
-      signal: AbortSignal.timeout(timeout),
-      headers: { 'User-Agent': 'siyuan-bazaar-stats-graph/1.0', Accept: 'image/png, image/jpeg, image/webp, image/*' },
-    })
-  } catch {
+  const response = await fetchWithAllowedRedirects(
+    url,
+    isAllowed,
+    { 'User-Agent': 'siyuan-bazaar-stats-graph/1.0', Accept: 'image/png, image/jpeg, image/webp, image/*' },
+    timeout,
+  )
+  if (!response) return undefined
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => {})
     return undefined
   }
-  if (!response.ok) return undefined
   const mime = avatarMimeType(response.headers.get('content-type'))
-  if (!mime) return undefined
-  const contentLength = Number(response.headers.get('content-length'))
-  if (Number.isFinite(contentLength) && contentLength > maxBytes) return undefined
-  let bytes: Uint8Array
-  try {
-    bytes = new Uint8Array(await response.arrayBuffer())
-  } catch {
+  if (!mime) {
+    await response.body?.cancel().catch(() => {})
     return undefined
   }
-  if (!bytes.length || bytes.length > maxBytes) return undefined
+  const bytes = await readBytesWithLimit(response, maxBytes)
+  if (!bytes || !bytes.length) return undefined
   try {
     await caches.default.put(
       url,
@@ -680,18 +806,7 @@ async function loadInlineRaster(url: string, maxBytes: number, cacheControl: str
  */
 export async function loadAvatar(owner: string): Promise<string | undefined> {
   const url = `https://github.com/${encodeURIComponent(owner.toLowerCase())}.png?size=64`
-  return loadInlineRaster(url, MAX_AVATAR_BYTES, AVATAR_CACHE_CONTROL, 5_000)
-}
-
-/** Validate that a package icon URL uses HTTPS on an allowed SiYuan bazaar host. */
-function isAllowedIconUrl(raw: string | undefined): raw is string {
-  if (!raw) return false
-  try {
-    const parsed = new URL(raw)
-    return parsed.protocol === 'https:' && ICON_ALLOWED_HOSTS.has(parsed.hostname)
-  } catch {
-    return false
-  }
+  return loadInlineRaster(url, MAX_AVATAR_BYTES, AVATAR_CACHE_CONTROL, 5_000, isAllowedAvatarUrl)
 }
 
 /**
@@ -707,7 +822,7 @@ export async function loadPackageIcons(packages: readonly DeveloperPackage[]): P
   await Promise.all(
     packages.map(async (pkg) => {
       if (!isAllowedIconUrl(pkg.iconURL)) return
-      const dataUri = await loadInlineRaster(pkg.iconURL, MAX_ICON_BYTES, ICON_CACHE_CONTROL, 3_000)
+      const dataUri = await loadInlineRaster(pkg.iconURL, MAX_ICON_BYTES, ICON_CACHE_CONTROL, 3_000, isAllowedIconUrl)
       if (dataUri) icons.set(pkg.name, dataUri)
     }),
   )
@@ -722,8 +837,14 @@ function unescapeHtmlEntities(value: string): string {
     .replaceAll('&quot;', '"')
     .replaceAll('&apos;', "'")
     .replaceAll('&#39;', "'")
-    .replace(/&#(\d+);/g, (_, code: string) => String.fromCodePoint(Number(code)))
-    .replace(/&#x([0-9a-fA-F]+);/g, (_, hex: string) => String.fromCodePoint(parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (raw, code: string) => {
+      const cp = Number(code)
+      return Number.isInteger(cp) && cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : raw
+    })
+    .replace(/&#x([0-9a-fA-F]+);/g, (raw, hex: string) => {
+      const cp = parseInt(hex, 16)
+      return Number.isInteger(cp) && cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : raw
+    })
     .replaceAll('&amp;', '&')
 }
 
@@ -740,7 +861,10 @@ function pickLocale(map: Record<string, unknown>, keys: readonly string[]): stri
 async function cachedJson<T>(url: string, cacheControl: string, timeout = 5_000): Promise<T | undefined> {
   try {
     const hit = await caches.default.match(url)
-    if (hit) return (await hit.json()) as T
+    if (hit) {
+      const bytes = await readBytesWithLimit(hit, MAX_JSON_BYTES)
+      if (bytes) return JSON.parse(new TextDecoder().decode(bytes)) as T
+    }
   } catch {
     /* fall through to network */
   }
@@ -753,10 +877,14 @@ async function cachedJson<T>(url: string, cacheControl: string, timeout = 5_000)
   } catch {
     return undefined
   }
-  if (!response.ok) return undefined
-  let text: string
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => {})
+    return undefined
+  }
+  const bytes = await readBytesWithLimit(response, MAX_JSON_BYTES)
+  if (!bytes) return undefined
   try {
-    text = await response.text()
+    const text = new TextDecoder().decode(bytes)
     const parsed = JSON.parse(text) as T
     try {
       await caches.default.put(url, new Response(text, { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': cacheControl } }))
@@ -1054,6 +1182,93 @@ export async function loadPackage(repo: string): Promise<PackageHistory> {
   return { name, displayName: name, history: await loadSnapshots(name), stale: true }
 }
 
+interface SnapshotEvent {
+  t: number
+  full: boolean
+  stats?: Stats
+}
+
+/** Parse one JSONL snapshot line, retaining only full resets or records for `name`. */
+function parseSnapshotLine(line: string, name: string, events: SnapshotEvent[]): void {
+  if (!line.trim()) return
+  let snapshot: Snapshot
+  try {
+    snapshot = JSON.parse(line)
+  } catch {
+    throw new ChartError('historyMalformed')
+  }
+  if (!Number.isFinite(snapshot.t) || !snapshot.p || typeof snapshot.p !== 'object') return
+  const stats = snapshot.p[name]
+  if (snapshot.full || stats) {
+    events.push({ t: snapshot.t, full: Boolean(snapshot.full), stats })
+  }
+}
+
+/** Stream one monthly snapshot file line by line, enforcing MAX_SNAPSHOT_BYTES incrementally. */
+async function readSnapshotMonth(month: string, name: string): Promise<SnapshotEvent[]> {
+  const response = await get(`${RAW_URL}/${month}.jsonl`)
+  if (response.status === 404) {
+    await response.body?.cancel().catch(() => {})
+    return []
+  }
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => {})
+    throw new ChartError('historyUnavailable', { status: response.status })
+  }
+  const lengthHeader = response.headers.get('content-length')
+  if (lengthHeader !== null && Number(lengthHeader) > MAX_SNAPSHOT_BYTES) {
+    await response.body?.cancel().catch(() => {})
+    throw new ChartError('historyTooLarge')
+  }
+  const events: SnapshotEvent[] = []
+  if (!response.body) {
+    const text = await response.text()
+    if (new TextEncoder().encode(text).byteLength > MAX_SNAPSHOT_BYTES) throw new ChartError('historyTooLarge')
+    for (const line of text.split('\n')) parseSnapshotLine(line, name, events)
+    return events
+  }
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let totalBytes = 0
+  let remainder = ''
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      if (!value?.byteLength) continue
+      totalBytes += value.byteLength
+      if (totalBytes > MAX_SNAPSHOT_BYTES) {
+        await reader.cancel().catch(() => {})
+        throw new ChartError('historyTooLarge')
+      }
+      const chunkText = remainder + decoder.decode(value, { stream: true })
+      const lines = chunkText.split('\n')
+      remainder = lines.pop() ?? ''
+      for (const line of lines) parseSnapshotLine(line, name, events)
+    }
+    const tail = remainder + decoder.decode()
+    if (tail) parseSnapshotLine(tail, name, events)
+  } catch (cause) {
+    await reader.cancel().catch(() => {})
+    throw cause
+  }
+  return events
+}
+
+/** Map an array with bounded concurrency while preserving output order. */
+async function mapWithConcurrency<T, R>(items: readonly T[], concurrency: number, worker: (item: T) => Promise<R>): Promise<R[]> {
+  const results = new Array<R>(items.length)
+  let nextIndex = 0
+  const workers = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+    while (nextIndex < items.length) {
+      const index = nextIndex++
+      results[index] = await worker(items[index]!)
+    }
+  })
+  await Promise.all(workers)
+  return results
+}
+
 /**
  * Replay monthly snapshots as a sparse change log, preserving five-star
  * histograms for the structured data API.
@@ -1071,35 +1286,17 @@ async function loadSnapshotsRich(name: string): Promise<RichHistoryPoint[]> {
       year++
     }
   }
-  const result = await Promise.all(
-    months.map(async (month) => {
-      const response = await get(`${RAW_URL}/${month}.jsonl`)
-      if (response.status === 404) return ''
-      if (!response.ok) throw new ChartError('historyUnavailable', { status: response.status })
-      if (Number(response.headers.get('content-length')) > MAX_SNAPSHOT_BYTES) throw new ChartError('historyTooLarge')
-      const text = await response.text()
-      if (text.length > MAX_SNAPSHOT_BYTES) throw new ChartError('historyTooLarge')
-      return text
-    }),
-  )
+  const monthEvents = await mapWithConcurrency(months, SNAPSHOT_CONCURRENCY, (month) => readSnapshotMonth(month, name))
   const history: RichHistoryPoint[] = []
   let current: RichHistoryPoint | undefined
-  for (const text of result)
-    for (const line of text.split('\n')) {
-      if (!line.trim()) continue
-      let snapshot: Snapshot
-      try {
-        snapshot = JSON.parse(line)
-      } catch {
-        throw new ChartError('historyMalformed')
-      }
-      if (!Number.isFinite(snapshot.t) || !snapshot.p || typeof snapshot.p !== 'object') continue
-      if (snapshot.full) current = undefined
-      const stats = snapshot.p[name]
+  for (const events of monthEvents) {
+    for (const event of events) {
+      if (event.full) current = undefined
+      const stats = event.stats
       if (stats) {
         // Snapshots never carry `a` / `c`: upstream derives both from `x`, so only a
         // histogram is authoritative in a snapshot row and any `a` / `c` is invalid.
-        const next = richPoint(snapshot.t, {
+        const next = richPoint(event.t, {
           d: stats.d ?? current?.d,
           ...(stats.x ? { x: stats.x } : current?.x ? { x: current.x } : { a: current?.a, c: current?.c }),
         })
@@ -1109,6 +1306,7 @@ async function loadSnapshotsRich(name: string): Promise<RichHistoryPoint[]> {
         }
       }
     }
+  }
   return history
 }
 

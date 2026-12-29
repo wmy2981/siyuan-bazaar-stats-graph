@@ -78,3 +78,38 @@ describe('PNG fonts', () => {
     }
   })
 })
+
+describe('PNG rasteriser recovery', () => {
+  it('retries WASM initialization after a transient failure', async () => {
+    vi.resetModules()
+    let attempts = 0
+    const free = vi.fn()
+    vi.doMock('@resvg/resvg-wasm', () => ({
+      initWasm: vi.fn(async () => {
+        attempts++
+        if (attempts === 1) throw new Error('transient wasm init error')
+      }),
+      Resvg: class {
+        render() {
+          return { asPng: () => new Uint8Array([0x89, 0x50, 0x4e, 0x47]), free }
+        }
+        free() {
+          free()
+        }
+      },
+    }))
+    vi.doMock('@resvg/resvg-wasm/index_bg.wasm', () => ({ default: new Uint8Array([0, 97, 115, 109]) }))
+    vi.doMock('../src/fonts', () => ({ loadFonts: vi.fn(async () => ({ buffers: [new Uint8Array([1])], family: 'Noto Sans' })) }))
+    try {
+      const { svgToPng } = await import('../src/png')
+      await expect(svgToPng('<svg/>', 'en')).rejects.toThrow('transient wasm init error')
+      const bytes = await svgToPng('<svg/>', 'en')
+      expect([...bytes]).toEqual([0x89, 0x50, 0x4e, 0x47])
+      expect(attempts).toBe(2)
+    } finally {
+      vi.doUnmock('@resvg/resvg-wasm')
+      vi.doUnmock('@resvg/resvg-wasm/index_bg.wasm')
+      vi.doUnmock('../src/fonts')
+    }
+  })
+})

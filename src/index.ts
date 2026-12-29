@@ -341,17 +341,16 @@ export default {
         const options = parseDeveloperOptions(url, isPng)
         const cached = await caches.default.match(cacheKey)
         if (cached) return cacheHit(cached)
+        const profile = await loadDeveloper(devMatch![1]!, options.types)
         const needAvatar = options.title !== false && !options.hide.includes('avatar')
-        const [profile, avatar] = await Promise.all([
-          loadDeveloper(devMatch![1]!, options.types),
-          needAvatar ? loadAvatar(devMatch![1]!) : Promise.resolve(undefined),
-        ])
         const needTopList = options.layout === 'full' && !options.hide.includes('packages') && profile.packages.length > 0
         const topPackages = needTopList ? profile.packages.slice(0, options.limit) : []
         const needIcons = needTopList && options.icons === true
-        const [localizedNames, packageIcons] = needTopList
-          ? await Promise.all([loadLocalizedNames(topPackages), needIcons ? loadPackageIcons(topPackages) : Promise.resolve(undefined)])
-          : [undefined, undefined]
+        const [avatar, localizedNames, packageIcons] = await Promise.all([
+          needAvatar ? loadAvatar(profile.owner) : Promise.resolve(undefined),
+          needTopList ? loadLocalizedNames(topPackages) : Promise.resolve(undefined),
+          needIcons ? loadPackageIcons(topPackages) : Promise.resolve(undefined),
+        ])
         const enriched = {
           ...profile,
           ...(avatar ? { avatar } : {}),
