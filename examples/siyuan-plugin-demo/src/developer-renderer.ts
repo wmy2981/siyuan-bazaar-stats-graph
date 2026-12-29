@@ -2,6 +2,7 @@
  * 基于结构化 JSON 数据自行绘制的思源原生风格开发者资料卡片组件。
  * 完整支持 full/compact 布局、自定义名称、图标展示、板块隐藏控制、分类占比条、迷你走势图与作品点击下钻。
  */
+import {loadProxiedImageDataUri} from "./api";
 import {
     createExternalLink,
     createSiYuanIcon,
@@ -125,14 +126,27 @@ export function renderDeveloperView(
 
         if (!hidden.has("avatar")) {
             const avatarWrap = el("div", "sbs-demo-avatar");
-            const img = document.createElement("img");
-            img.src = data.developer.avatarUrl;
-            img.alt = displayName;
-            img.loading = "lazy";
-            img.addEventListener("error", () => {
-                avatarWrap.replaceChildren(el("span", "sbs-demo-avatar-fallback", displayName.slice(0, 1).toUpperCase()));
-            }, {once: true});
-            avatarWrap.appendChild(img);
+            const fallbackAvatar = () => el("span", "sbs-demo-avatar-fallback", displayName.slice(0, 1).toUpperCase());
+            avatarWrap.appendChild(fallbackAvatar());
+            if (data.developer.avatarUrl) {
+                let disposed = false;
+                disposers.push(() => {
+                    disposed = true;
+                });
+                void loadProxiedImageDataUri(data.developer.avatarUrl).then((dataUri) => {
+                    if (disposed || !dataUri) {
+                        return;
+                    }
+                    const img = document.createElement("img");
+                    img.src = dataUri;
+                    img.alt = displayName;
+                    img.loading = "lazy";
+                    img.addEventListener("error", () => {
+                        avatarWrap.replaceChildren(fallbackAvatar());
+                    }, {once: true});
+                    avatarWrap.replaceChildren(img);
+                });
+            }
             profile.appendChild(avatarWrap);
         }
 
@@ -285,17 +299,26 @@ export function renderDeveloperView(
 
                 if (options.showIcons) {
                     const iconBox = el("div", "sbs-demo-pkg-row-icon");
+                    const fallbackRowIcon = () => createSiYuanIcon(packageTypeIconId(pkg.type), "sbs-demo-pkg-row-icon-svg");
+                    iconBox.appendChild(fallbackRowIcon());
                     if (pkg.iconUrl) {
-                        const img = document.createElement("img");
-                        img.src = pkg.iconUrl;
-                        img.alt = pkg.name;
-                        img.loading = "lazy";
-                        img.addEventListener("error", () => {
-                            iconBox.replaceChildren(createSiYuanIcon(packageTypeIconId(pkg.type), "sbs-demo-pkg-row-icon-svg"));
-                        }, {once: true});
-                        iconBox.appendChild(img);
-                    } else {
-                        iconBox.appendChild(createSiYuanIcon(packageTypeIconId(pkg.type), "sbs-demo-pkg-row-icon-svg"));
+                        let disposed = false;
+                        disposers.push(() => {
+                            disposed = true;
+                        });
+                        void loadProxiedImageDataUri(pkg.iconUrl).then((dataUri) => {
+                            if (disposed || !dataUri) {
+                                return;
+                            }
+                            const img = document.createElement("img");
+                            img.src = dataUri;
+                            img.alt = pkg.name;
+                            img.loading = "lazy";
+                            img.addEventListener("error", () => {
+                                iconBox.replaceChildren(fallbackRowIcon());
+                            }, {once: true});
+                            iconBox.replaceChildren(img);
+                        });
                     }
                     item.appendChild(iconBox);
                 }

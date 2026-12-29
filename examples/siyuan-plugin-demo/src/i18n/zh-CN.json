@@ -103,6 +103,7 @@
     "kpiSpanDays": "天",
     "kpiTotalCount": "共 {n} 条",
     "baselineTag": "窗口边界基线",
+    "independentScaleTag": "左轴按各自区间归一化（0–100%）",
     "ratingDistTitle": "五星评分分布",
     "starUnit": "星",
     "devPackages": "作品总数",

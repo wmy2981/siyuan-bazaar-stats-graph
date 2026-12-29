@@ -183,16 +183,28 @@ export function svgEl<K extends keyof SVGElementTagNameMap>(
     return node;
 }
 
+/** 校验并规范化外部 http/https URL；非 http(s) 协议一律返回 null。 */
+export function normalizeSafeHttpUrl(raw: string | null | undefined): string | null {
+    if (!raw || typeof raw !== "string") {
+        return null;
+    }
+    try {
+        const parsed = new URL(raw.trim());
+        if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+            return parsed.toString();
+        }
+    } catch {
+        // 非法 URL
+    }
+    return null;
+}
+
 /** 安全外部链接：仅允许 http/https，交由浏览器或宿主外链通道打开。 */
 export function createExternalLink(href: string, className: string, text: string): HTMLAnchorElement {
     const anchor = el("a", className, text);
-    try {
-        const parsed = new URL(href);
-        if (parsed.protocol === "https:" || parsed.protocol === "http:") {
-            anchor.href = parsed.toString();
-        }
-    } catch {
-        // 非法 URL 不设置 href
+    const safeUrl = normalizeSafeHttpUrl(href);
+    if (safeUrl) {
+        anchor.href = safeUrl;
     }
     anchor.target = "_blank";
     anchor.rel = "noopener noreferrer";

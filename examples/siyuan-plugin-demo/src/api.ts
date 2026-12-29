@@ -4,6 +4,7 @@
  * 并显式检查内核返回码（含正数错误码）与上游 REST HTTP 状态码。
  */
 import {fetchSyncPost} from "siyuan";
+import {normalizeSafeHttpUrl} from "./format";
 import {logDebug, logWarn} from "./logger";
 import {normalizeApiBaseUrl, normalizeIsoDate, normalizeOwnerTarget, normalizeRepoTarget} from "./settings";
 import type {
@@ -94,10 +95,116 @@ interface CacheEntry<T> {
     data: T;
 }
 
+const MAX_RESPONSE_CACHE_ENTRIES = 100;
+const MAX_IMAGE_CACHE_ENTRIES = 100;
+const IMAGE_CACHE_TTL_MS = 10 * 60 * 1000;
+const MAX_IMAGE_BASE64_CHARS = 512 * 1024;
+const ALLOWED_IMAGE_MIMES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
+
 const responseCache = new Map<string, CacheEntry<ChartDataResponse | DeveloperDataResponse>>();
+const imageCache = new Map<string, CacheEntry<string>>();
+const inFlightImages = new Map<string, Promise<string | null>>();
+
+function getLruCache<T>(cache: Map<string, CacheEntry<T>>, key: string, now: number): T | undefined {
+    const entry = cache.get(key);
+    if (!entry) {
+        return undefined;
+    }
+    if (entry.expiresAt <= now) {
+        cache.delete(key);
+        return undefined;
+    }
+    // Refresh insertion order for LRU eviction.
+    cache.delete(key);
+    cache.set(key, entry);
+    return entry.data;
+}
+
+function setLruCache<T>(cache: Map<string, CacheEntry<T>>, key: string, data: T, expiresAt: number, maxEntries: number): void {
+    const now = Date.now();
+    for (const [entryKey, entry] of cache) {
+        if (entry.expiresAt <= now) {
+            cache.delete(entryKey);
+        }
+    }
+    cache.delete(key);
+    cache.set(key, {data, expiresAt});
+    while (cache.size > maxEntries) {
+        const oldestKey = cache.keys().next().value;
+        if (oldestKey === undefined) {
+            break;
+        }
+        cache.delete(oldestKey);
+    }
+}
 
 export function clearApiCache(): void {
     responseCache.clear();
+    imageCache.clear();
+    inFlightImages.clear();
+}
+
+function extractImageMime(data: NonNullable<ForwardProxyResponse["data"]>): string | null {
+    const headerType = data.contentType
+        || data.headers?.["Content-Type"]?.[0]
+        || data.headers?.["content-type"]?.[0]
+        || "";
+    const mime = headerType.split(";", 1)[0]?.trim().toLowerCase() ?? "";
+    return ALLOWED_IMAGE_MIMES.has(mime) ? mime : null;
+}
+
+/**
+ * 经思源内核 /api/network/forwardProxy 安全拉取远程位图并转为 data URI。
+ * 仅允许 http/https 协议与安全位图 MIME 类型，避免绕过思源代理与协议注入。
+ */
+export async function loadProxiedImageDataUri(rawUrl: string | null | undefined, timeoutMs = 8000): Promise<string | null> {
+    const safeUrl = normalizeSafeHttpUrl(rawUrl);
+    if (!safeUrl) {
+        return null;
+    }
+    const cached = getLruCache(imageCache, safeUrl, Date.now());
+    if (cached) {
+        return cached;
+    }
+    const pending = inFlightImages.get(safeUrl);
+    if (pending) {
+        return pending;
+    }
+    const task = (async (): Promise<string | null> => {
+        try {
+            const proxyRes = (await fetchSyncPost("/api/network/forwardProxy", {
+                url: safeUrl,
+                method: "GET",
+                timeout: Math.max(3000, Math.min(30000, timeoutMs)),
+                headers: [{Accept: "image/png, image/jpeg, image/webp, image/gif, image/*"}],
+                payloadEncoding: "text",
+                responseEncoding: "base64",
+            })) as unknown as ForwardProxyResponse;
+            if (!proxyRes || proxyRes.code !== 0 || !proxyRes.data) {
+                return null;
+            }
+            if (proxyRes.data.status < 200 || proxyRes.data.status >= 300) {
+                return null;
+            }
+            const mime = extractImageMime(proxyRes.data);
+            if (!mime) {
+                return null;
+            }
+            const rawBody = (proxyRes.data.body ?? "").replace(/\s+/g, "");
+            if (!rawBody || rawBody.length > MAX_IMAGE_BASE64_CHARS || !/^[A-Za-z0-9+/]+=*$/.test(rawBody)) {
+                return null;
+            }
+            const dataUri = `data:${mime};base64,${rawBody}`;
+            setLruCache(imageCache, safeUrl, dataUri, Date.now() + IMAGE_CACHE_TTL_MS, MAX_IMAGE_CACHE_ENTRIES);
+            return dataUri;
+        } catch {
+            return null;
+        } finally {
+            inFlightImages.delete(safeUrl);
+        }
+    })();
+    inFlightImages.set(safeUrl, task);
+    return task;
 }
 
 /** 构造 GET /api/data/chart/{owner}/{repo} 请求地址。 */
@@ -189,11 +296,11 @@ async function requestJsonViaProxy<T extends ChartDataResponse | DeveloperDataRe
 ): Promise<ApiFetchResult<T>> {
     const now = Date.now();
     if (!options.forceRefresh && options.cacheTtlSec > 0) {
-        const cached = responseCache.get(url);
-        if (cached && cached.expiresAt > now && cached.data.kind === options.expectedKind) {
+        const cached = getLruCache(responseCache, url, now);
+        if (cached && cached.kind === options.expectedKind) {
             logDebug(`命中内存缓存: ${url}`);
             return {
-                data: cached.data as T,
+                data: cached as T,
                 url,
                 fromCache: true,
                 elapsedMs: 0,
@@ -288,10 +395,7 @@ async function requestJsonViaProxy<T extends ChartDataResponse | DeveloperDataRe
 
     const data = parsed as T;
     if (options.cacheTtlSec > 0) {
-        responseCache.set(url, {
-            data,
-            expiresAt: Date.now() + options.cacheTtlSec * 1000,
-        });
+        setLruCache(responseCache, url, data, Date.now() + options.cacheTtlSec * 1000, MAX_RESPONSE_CACHE_ENTRIES);
     }
     const elapsedMs = Math.round(proxyRes.data.elapsed ?? (performance.now() - startedAt));
     logDebug(`API 请求完成 (${httpStatus}, ${elapsedMs}ms): ${url}`);

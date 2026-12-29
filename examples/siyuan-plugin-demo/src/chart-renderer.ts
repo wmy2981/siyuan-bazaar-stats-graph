@@ -2,6 +2,7 @@
  * 基于结构化 JSON 数据自行绘制的思源原生风格包趋势图表组件。
  * 支持多指标自由组合、双 Y 轴自动分配、缺失评分区间断线、面积渐变、网格、交互式十字准星与五星分布条。
  */
+import {loadProxiedImageDataUri} from "./api";
 import {
     createExternalLink,
     createSiYuanIcon,
@@ -127,17 +128,26 @@ export function renderChartView(
         const main = el("div", "sbs-demo-pkg-main");
 
         const iconWrap = el("div", "sbs-demo-pkg-icon");
+        const fallbackIcon = () => createSiYuanIcon(packageTypeIconId(data.package.type), "sbs-demo-pkg-icon-fallback");
+        iconWrap.appendChild(fallbackIcon());
         if (data.package.iconUrl) {
-            const img = document.createElement("img");
-            img.src = data.package.iconUrl;
-            img.alt = displayName;
-            img.loading = "lazy";
-            img.addEventListener("error", () => {
-                iconWrap.replaceChildren(createSiYuanIcon(packageTypeIconId(data.package.type), "sbs-demo-pkg-icon-fallback"));
-            }, {once: true});
-            iconWrap.appendChild(img);
-        } else {
-            iconWrap.appendChild(createSiYuanIcon(packageTypeIconId(data.package.type), "sbs-demo-pkg-icon-fallback"));
+            let disposed = false;
+            disposers.push(() => {
+                disposed = true;
+            });
+            void loadProxiedImageDataUri(data.package.iconUrl).then((dataUri) => {
+                if (disposed || !dataUri) {
+                    return;
+                }
+                const img = document.createElement("img");
+                img.src = dataUri;
+                img.alt = displayName;
+                img.loading = "lazy";
+                img.addEventListener("error", () => {
+                    iconWrap.replaceChildren(fallbackIcon());
+                }, {once: true});
+                iconWrap.replaceChildren(img);
+            });
         }
         main.appendChild(iconWrap);
 
@@ -281,6 +291,9 @@ export function renderChartView(
         }
         if (data.summary.hasBoundaryBaseline) {
             legend.appendChild(el("span", "sbs-demo-badge", i18n.baselineTag || "Window baseline"));
+        }
+        if (visuals.filter((v) => v.axis === "left").length > 1) {
+            legend.appendChild(el("span", "sbs-demo-badge", i18n.independentScaleTag || "Normalized left axis (0–100%)"));
         }
         chartCard.appendChild(legend);
     }
@@ -441,8 +454,10 @@ function buildInteractiveSvg(
     }
     svg.appendChild(defs);
 
-    // 网格线与 Y 轴刻度
-    const leftVisual = visuals.find((v) => v.axis === "left") ?? visuals[0];
+    // 网格线与 Y 轴刻度（当左侧承载多个不同量纲指标时，使用 0–100% 归一化刻度避免误导）
+    const leftVisuals = visuals.filter((v) => v.axis === "left");
+    const leftVisual = leftVisuals[0] ?? visuals[0];
+    const multiLeftScale = leftVisuals.length > 1;
     const rightVisual = visuals.find((v) => v.axis === "right");
     const yTicks = 4;
 
@@ -468,14 +483,18 @@ function buildInteractiveSvg(
             }));
         }
         if (leftVisual) {
-            const tickVal = leftVisual.min + ratio * (leftVisual.max - leftVisual.min);
             const txt = svgEl("text", {
                 x: padLeft - 8,
                 y: (y + 4).toFixed(1),
                 "text-anchor": "end",
                 class: "sbs-demo-axis-text",
             });
-            txt.textContent = leftVisual.metric === "rating" ? tickVal.toFixed(1) : formatCompact(tickVal);
+            if (multiLeftScale) {
+                txt.textContent = `${Math.round(ratio * 100)}%`;
+            } else {
+                const tickVal = leftVisual.min + ratio * (leftVisual.max - leftVisual.min);
+                txt.textContent = leftVisual.metric === "rating" ? tickVal.toFixed(1) : formatCompact(tickVal);
+            }
             gridGroup.appendChild(txt);
         }
         if (rightVisual) {

@@ -103,6 +103,7 @@
     "kpiSpanDays": "days",
     "kpiTotalCount": "{n} total",
     "baselineTag": "Window baseline",
+    "independentScaleTag": "Normalized left axis (0–100%)",
     "ratingDistTitle": "Rating Distribution",
     "starUnit": "★",
     "devPackages": "Packages",
