@@ -8,8 +8,6 @@
  * a rasterised error chart; JSON data routes answer with semantic REST status codes.
  */
 import { waitUntil } from 'cloudflare:workers'
-import swaggerBundle from 'swagger-ui-dist/swagger-ui-bundle.js?raw'
-import swaggerCss from 'swagger-ui-dist/swagger-ui.css?raw'
 import { renderAutoErrorChart, renderChart, renderErrorChart, type ChartOptions } from './chart'
 import demoHtml from './demo/demo.html?raw'
 import demoScript from './demo/demo.js?raw'
@@ -47,6 +45,12 @@ import { svgToPng } from './png'
 import { buildChartData, buildDeveloperData, buildErrorData, isUpstreamError } from './structured'
 
 setCacheScheduler(waitUntil)
+
+/** Bindings supplied by Cloudflare Workers (optional in unit tests that do not exercise static assets). */
+export interface WorkerEnv {
+  ASSETS?: { fetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response> }
+  SIYUAN_VERSION?: string
+}
 
 /** Owner and repo path shapes shared by all API routes; mirrors GitHub's slug rules. */
 const ownerSlug = '([A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))'
@@ -89,11 +93,14 @@ const DOCS_SECURITY = {
   'Content-Security-Policy':
     "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' https://siyuan-bazaar-stats-graph.sr1.cc.cd; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
 }
-/** Swagger UI files, inlined at build time and served next to the reference page. */
+/** Small Swagger UI bootstrap script served directly from the Worker. */
 const docsAssets: Record<string, { body: string; type: string }> = {
-  '/docs/swagger-ui.css': { body: swaggerCss, type: 'text/css; charset=utf-8' },
-  '/docs/swagger-ui-bundle.js': { body: swaggerBundle, type: 'text/javascript; charset=utf-8' },
   '/docs/swagger-init.js': { body: docsScript, type: 'text/javascript; charset=utf-8' },
+}
+/** Large Swagger UI files staged from swagger-ui-dist into Cloudflare Static Assets at build time. */
+const staticDocsAssets: Record<string, string> = {
+  '/docs/swagger-ui.css': 'text/css; charset=utf-8',
+  '/docs/swagger-ui-bundle.js': 'text/javascript; charset=utf-8',
 }
 
 /**
@@ -291,8 +298,22 @@ async function pngError(url: URL, error: ChartError): Promise<Response> {
   }
 }
 
+/** Serve a static Swagger UI file from Cloudflare Static Assets with the shared /docs CSP and cache contract. */
+async function staticDocsAsset(request: Request, url: URL, type: string, env?: WorkerEnv): Promise<Response> {
+  if (request.method !== 'GET' && request.method !== 'HEAD') return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD' } })
+  if (!env?.ASSETS) return new Response('Not found', { status: 404 })
+  const assetResponse = await env.ASSETS.fetch(new Request(url.toString(), { method: request.method }))
+  if (!assetResponse.ok) return assetResponse
+  const headers = new Headers(assetResponse.headers)
+  headers.set('Content-Type', type)
+  headers.set('Cache-Control', 'public, max-age=3600')
+  headers.set('Vary', 'Accept-Encoding')
+  for (const [key, value] of Object.entries(DOCS_SECURITY)) headers.set(key, value)
+  return new Response(request.method === 'HEAD' ? null : assetResponse.body, { status: assetResponse.status, headers })
+}
+
 export default {
-  async fetch(request: Request): Promise<Response> {
+  async fetch(request: Request, env?: WorkerEnv): Promise<Response> {
     const url = new URL(request.url)
     /** PNG paths answer rasterised errors; every other path keeps the SVG contract. */
     const isPng = url.pathname.startsWith('/api/png/')
@@ -300,6 +321,8 @@ export default {
     if (url.pathname === '/openapi.yaml') return document(request, 'application/yaml; charset=utf-8', openapiSpec)
     // The API reference is a page over that description plus its Swagger UI assets.
     if (url.pathname === '/docs' || url.pathname === '/docs/') return document(request, 'text/html; charset=utf-8', docsHtml, DOCS_SECURITY)
+    const staticAssetType = staticDocsAssets[url.pathname]
+    if (staticAssetType) return staticDocsAsset(request, url, staticAssetType, env)
     const asset = docsAssets[url.pathname]
     // Assets are rebuilt on every deploy, so they are cached for an hour only.
     if (asset) return document(request, asset.type, asset.body, DOCS_SECURITY, 3600)
@@ -439,4 +462,4 @@ export default {
       return isPng ? pngError(url, error) : svg(errorChart(url, error), 200, true)
     }
   },
-} satisfies ExportedHandler
+} satisfies ExportedHandler<WorkerEnv>

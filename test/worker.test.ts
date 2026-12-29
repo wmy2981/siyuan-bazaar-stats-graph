@@ -96,8 +96,21 @@ describe('OpenAPI description', () => {
 })
 
 describe('API reference', () => {
+  const swaggerFiles: Record<string, string> = {
+    '/docs/swagger-ui.css': readFileSync(new URL('../node_modules/swagger-ui-dist/swagger-ui.css', import.meta.url), 'utf8'),
+    '/docs/swagger-ui-bundle.js': readFileSync(new URL('../node_modules/swagger-ui-dist/swagger-ui-bundle.js', import.meta.url), 'utf8'),
+  }
+  const docsEnv = {
+    ASSETS: {
+      fetch: async (input: RequestInfo | URL) => {
+        const pathname = new URL(input instanceof Request ? input.url : String(input)).pathname
+        const content = swaggerFiles[pathname]
+        return content === undefined ? new Response('Not found', { status: 404 }) : new Response(content, { status: 200 })
+      },
+    },
+  }
   it.each(['/docs', '/docs/'])('serves the Swagger UI page at %s', async (path) => {
-    const response = await worker.fetch(new Request(`https://charts.test${path}`))
+    const response = await worker.fetch(new Request(`https://charts.test${path}`), docsEnv)
     const body = await response.text()
     expect(response.headers.get('content-type')).toBe('text/html; charset=utf-8')
     const csp = response.headers.get('content-security-policy')!
@@ -118,7 +131,7 @@ describe('API reference', () => {
       ['/docs/swagger-ui-bundle.js', 'text/javascript'],
       ['/docs/swagger-init.js', 'text/javascript'],
     ] as const) {
-      const response = await worker.fetch(new Request(`https://charts.test${path}`))
+      const response = await worker.fetch(new Request(`https://charts.test${path}`), docsEnv)
       expect(response.headers.get('content-type')).toBe(`${type}; charset=utf-8`)
       expect(response.headers.get('cache-control')).toContain('max-age=3600')
       const body = await response.text()
@@ -127,18 +140,18 @@ describe('API reference', () => {
     }
   })
   it('renders the description this worker serves', async () => {
-    const init = await (await worker.fetch(new Request('https://charts.test/docs/swagger-init.js'))).text()
+    const init = await (await worker.fetch(new Request('https://charts.test/docs/swagger-init.js'), docsEnv)).text()
     expect(init).toContain("url: '/openapi.yaml'")
-    const bundle = await (await worker.fetch(new Request('https://charts.test/docs/swagger-ui-bundle.js'))).text()
+    const bundle = await (await worker.fetch(new Request('https://charts.test/docs/swagger-ui-bundle.js'), docsEnv)).text()
     expect(bundle).toContain('SwaggerUIBundle')
-    expect((await worker.fetch(new Request('https://charts.test/openapi.yaml'))).headers.get('content-type')).toContain('application/yaml')
+    expect((await worker.fetch(new Request('https://charts.test/openapi.yaml'), docsEnv)).headers.get('content-type')).toContain('application/yaml')
   })
   it('supports HEAD and rejects other methods on the reference routes', async () => {
-    const head = await worker.fetch(new Request('https://charts.test/docs', { method: 'HEAD' }))
+    const head = await worker.fetch(new Request('https://charts.test/docs', { method: 'HEAD' }), docsEnv)
     expect(head.status).toBe(200)
     expect(await head.text()).toBe('')
     for (const path of ['/docs', '/docs/swagger-ui.css', '/docs/swagger-init.js']) {
-      const post = await worker.fetch(new Request(`https://charts.test${path}`, { method: 'POST' }))
+      const post = await worker.fetch(new Request(`https://charts.test${path}`, { method: 'POST' }), docsEnv)
       expect(post.status).toBe(405)
       expect(post.headers.get('allow')).toBe('GET, HEAD')
     }
