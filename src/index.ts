@@ -22,6 +22,7 @@ import {
   loadPackage,
   loadPackageData,
   loadPackageIcons,
+  packageKey,
   setCacheScheduler,
 } from './data'
 import { renderDeveloperCard, type DeveloperCardOptions } from './developer'
@@ -42,7 +43,7 @@ import {
   sliceHistory,
 } from './options'
 import { svgToPng } from './png'
-import { buildChartData, buildDeveloperData, buildErrorData, isUpstreamError } from './structured'
+import { buildChartData, buildDeveloperData, buildErrorData, isCacheableError, isUpstreamError } from './structured'
 
 setCacheScheduler(waitUntil)
 
@@ -164,7 +165,7 @@ function cacheHit(response: Response, head = false): Response {
 }
 
 /** Handle structured JSON data endpoints under /api/data/*. */
-async function handleDataRequest(request: Request, url: URL): Promise<Response> {
+async function handleDataRequest(request: Request, url: URL, env?: WorkerEnv): Promise<Response> {
   if (request.method === 'OPTIONS') {
     return new Response(null, {
       status: 204,
@@ -213,12 +214,12 @@ async function handleDataRequest(request: Request, url: URL): Promise<Response> 
     let dataStale = false
     if (chartMatch && chartOptions) {
       const pkg = await loadPackageData(`${chartMatch[1]}/${chartMatch[2]}`)
-      const localized = pkg.type ? (await loadLocalizedMeta([pkg])).get(pkg.name) : undefined
+      const localized = pkg.type ? (await loadLocalizedMeta([pkg], env?.SIYUAN_VERSION)).get(packageKey(pkg)) : undefined
       payload = buildChartData(pkg, chartOptions, url.origin, canonicalUrl, fetchedAt, localized)
       dataStale = pkg.stale
     } else if (devMatch && devOptions) {
       const dev = await loadDeveloperData(devMatch[1]!, devOptions.types)
-      const localized = await loadLocalizedMeta(dev.packages)
+      const localized = await loadLocalizedMeta(dev.packages, env?.SIYUAN_VERSION)
       payload = buildDeveloperData(dev, devOptions, url.origin, canonicalUrl, fetchedAt, localized)
     }
     const response = jsonData(payload, 200, false, 'MISS', false, {
@@ -246,7 +247,9 @@ async function handleDataRequest(request: Request, url: URL): Promise<Response> 
       }
     }
     if (!(cause instanceof ChartError)) console.error('Structured data generation failed', cause)
-    return jsonError(url, error, isHead)
+    const errResponse = jsonError(url, error, false)
+    if (isCacheableError(error.code)) waitUntil(caches.default.put(cacheKey, errResponse.clone()))
+    return isHead ? new Response(null, errResponse) : errResponse
   }
 }
 
@@ -327,15 +330,16 @@ export default {
     // Assets are rebuilt on every deploy, so they are cached for an hour only.
     if (asset) return document(request, asset.type, asset.body, DOCS_SECURITY, 3600)
     // Structured JSON data routes answer with semantic REST status codes.
-    if (url.pathname === '/api/data' || url.pathname.startsWith('/api/data/')) return handleDataRequest(request, url)
+    if (url.pathname === '/api/data' || url.pathname.startsWith('/api/data/')) return handleDataRequest(request, url, env)
+    const isHead = request.method === 'HEAD'
     // Only GET and HEAD are meaningful; anything else renders a visible error.
-    if (request.method !== 'GET' && request.method !== 'HEAD') {
+    if (request.method !== 'GET' && !isHead) {
       return isPng ? pngError(url, new ChartError('methodNotAllowed')) : svg(errorChart(url, new ChartError('methodNotAllowed')), 200, true)
     }
     if (url.pathname === '/' || url.pathname === '/index.html') return demo(request)
     if (url.pathname === '/favicon.ico') return new Response(null, { status: 204 })
     if (url.pathname === '/robots.txt')
-      return new Response(request.method === 'HEAD' ? null : 'User-agent: *\nAllow: /\n', {
+      return new Response(isHead ? null : 'User-agent: *\nAllow: /\n', {
         headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=3600' },
       })
     // Unknown paths still return an image so an embed fails visibly instead of
@@ -343,7 +347,8 @@ export default {
     const chartMatch = (isPng ? pngRoute : svgRoute).exec(url.pathname)
     const devMatch = chartMatch ? null : (isPng ? developerPngRoute : developerSvgRoute).exec(url.pathname)
     if (!chartMatch && !devMatch) {
-      return isPng ? pngError(url, new ChartError('invalidChartUrl')) : svg(errorChart(url, new ChartError('invalidChartUrl')), 200, true)
+      const errRes = isPng ? await pngError(url, new ChartError('invalidChartUrl')) : svg(errorChart(url, new ChartError('invalidChartUrl')), 200, true)
+      return isHead ? new Response(null, errRes) : errRes
     }
     let chartOptions: ReturnType<typeof parseOptions> | undefined
     let devOptions: ReturnType<typeof parseDeveloperOptions> | undefined
@@ -352,7 +357,8 @@ export default {
       else devOptions = parseDeveloperOptions(url, isPng)
     } catch (cause) {
       const error = cause instanceof ChartError ? cause : new ChartError('renderFailed')
-      return isPng ? pngError(url, error) : svg(errorChart(url, error), 200, true)
+      const errRes = isPng ? await pngError(url, error) : svg(errorChart(url, error), 200, true)
+      return isHead ? new Response(null, errRes) : errRes
     }
     const canonicalUrl =
       chartMatch && chartOptions
@@ -366,7 +372,7 @@ export default {
       let response: Response
       if (chartMatch && chartOptions) {
         const cached = await caches.default.match(cacheKey)
-        if (cached) return cacheHit(cached)
+        if (cached) return cacheHit(cached, isHead)
         const pkg = await loadPackage(`${chartMatch[1]}/${chartMatch[2]}`)
         const history = sliceHistory(
           pkg.history,
@@ -397,7 +403,7 @@ export default {
         if (pkg.stale) response.headers.set('X-Data-Stale', 'true')
       } else if (devMatch && devOptions) {
         const cached = await caches.default.match(cacheKey)
-        if (cached) return cacheHit(cached)
+        if (cached) return cacheHit(cached, isHead)
         const profile = await loadDeveloper(devMatch[1]!, devOptions.types)
         const needAvatar = devOptions.title !== false && !devOptions.hide.includes('avatar')
         const needTopList = devOptions.layout === 'full' && !devOptions.hide.includes('packages') && profile.packages.length > 0
@@ -405,7 +411,7 @@ export default {
         const needIcons = needTopList && devOptions.icons === true
         const [avatar, localizedNames, packageIcons] = await Promise.all([
           needAvatar ? loadAvatar(profile.owner) : Promise.resolve(undefined),
-          needTopList ? loadLocalizedNames(topPackages) : Promise.resolve(undefined),
+          needTopList ? loadLocalizedNames(topPackages, env?.SIYUAN_VERSION) : Promise.resolve(undefined),
           needIcons ? loadPackageIcons(topPackages, { png: isPng }) : Promise.resolve(undefined),
         ])
         const enriched = {
@@ -414,8 +420,9 @@ export default {
           ...(localizedNames || packageIcons
             ? {
                 packages: profile.packages.map((pkg) => {
-                  const displayNames = localizedNames?.get(pkg.name)
-                  const icon = packageIcons?.get(pkg.name)
+                  const key = packageKey(pkg)
+                  const displayNames = localizedNames?.get(key)
+                  const icon = packageIcons?.get(key)
                   return displayNames || icon ? { ...pkg, ...(displayNames ? { displayNames } : {}), ...(icon ? { icon } : {}) } : pkg
                 }),
               }
@@ -442,24 +449,28 @@ export default {
       staleCopy.headers.set('CDN-Cache-Control', 'max-age=86400')
       waitUntil(caches.default.put(cacheKey, response.clone()))
       waitUntil(caches.default.put(staleKey, staleCopy))
-      return response
+      return isHead ? new Response(null, response) : response
     } catch (cause) {
-      // Serve the 24h stale copy instead of an error while the upstream is down.
-      const previous = await caches.default.match(staleKey)
-      const fetchedAt = previous ? Date.parse(previous.headers.get('X-Fetched-At') || '') : NaN
-      if (previous && Date.now() - fetchedAt < 86_400_000) {
-        const stale = new Response(previous.body, previous)
-        stale.headers.set('X-Chart-Status', 'stale')
-        stale.headers.set('X-Cache', 'STALE')
-        stale.headers.set('Cache-Control', 'public, max-age=60, s-maxage=60')
-        // The stored copy carries a one-day edge lifetime, which must not leak out:
-        // a replayed stale chart is as short-lived as an error card.
-        stale.headers.set('CDN-Cache-Control', 'max-age=60')
-        return stale
-      }
       const error = cause instanceof ChartError ? cause : new ChartError('renderFailed')
+      // Serve the 24h stale copy only for transient upstream outages (never schema bumps or local faults).
+      if (isUpstreamError(error.code)) {
+        const previous = await caches.default.match(staleKey)
+        const fetchedAt = previous ? Date.parse(previous.headers.get('X-Fetched-At') || '') : NaN
+        if (previous && Date.now() - fetchedAt < 86_400_000) {
+          const stale = new Response(isHead ? null : previous.body, previous)
+          stale.headers.set('X-Chart-Status', 'stale')
+          stale.headers.set('X-Cache', 'STALE')
+          stale.headers.set('Cache-Control', 'public, max-age=60, s-maxage=60')
+          // The stored copy carries a one-day edge lifetime, which must not leak out:
+          // a replayed stale chart is as short-lived as an error card.
+          stale.headers.set('CDN-Cache-Control', 'max-age=60')
+          return stale
+        }
+      }
       if (!(cause instanceof ChartError)) console.error('Chart generation failed', cause)
-      return isPng ? pngError(url, error) : svg(errorChart(url, error), 200, true)
+      const errRes = isPng ? await pngError(url, error) : svg(errorChart(url, error), 200, true)
+      if (isCacheableError(error.code)) waitUntil(caches.default.put(cacheKey, errRes.clone()))
+      return isHead ? new Response(null, errRes) : errRes
     }
   },
 } satisfies ExportedHandler<WorkerEnv>

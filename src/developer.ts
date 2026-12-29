@@ -182,20 +182,41 @@ function bazaarIcon(x: number, y: number, size: number, paintStroke: string): st
   return `<g transform="translate(${num(x)},${num(y)}) scale(${num(s)})" fill="none" ${paintStroke} stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.6L14 4.8V11.2L8 14.4L2 11.2V4.8Z"/><path d="M2 4.8L8 8L14 4.8"/><path d="M8 8V14.4"/></g>`
 }
 
+/** Deterministic short FNV-1a hex prefix to keep SVG <defs> IDs collision-free when multiple cards are inlined. */
+function svgScopeId(profile: DeveloperProfile, options: DeveloperCardOptions): string {
+  const key = [
+    profile.owner.toLowerCase(),
+    options.layout,
+    options.types?.join(',') ?? '',
+    options.name ?? '',
+    options.theme,
+    options.lang,
+    String(options.width),
+    String(options.height ?? ''),
+  ].join('|')
+  let hash = 0x811c9dc5
+  for (let i = 0; i < key.length; i++) {
+    hash ^= key.charCodeAt(i)
+    hash = Math.imul(hash, 0x01000193)
+  }
+  return (hash >>> 0).toString(16).padStart(8, '0')
+}
+
 /** Validate that an avatar string is strictly an inline raster data URI. */
 const SAFE_AVATAR_DATA_URI = /^data:image\/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/]+=*$/
 
 /** Render a circular clipped GitHub avatar with a crisp 1px border ring. */
-function renderAvatar(x: number, y: number, size: number, dataUri: string, borderStroke: string): string {
+function renderAvatar(scope: string, x: number, y: number, size: number, dataUri: string, borderStroke: string): string {
   const r = size / 2
   const cx = x + r
   const cy = y + r
-  return `<defs><clipPath id="dev-avatar-clip"><circle cx="${num(cx)}" cy="${num(cy)}" r="${num(r)}"/></clipPath></defs><image data-avatar="true" href="${dataUri}" x="${num(x)}" y="${num(y)}" width="${num(size)}" height="${num(size)}" clip-path="url(#dev-avatar-clip)" preserveAspectRatio="xMidYMid slice"/><circle cx="${num(cx)}" cy="${num(cy)}" r="${num(r - 0.5)}" fill="none" ${borderStroke} stroke-width="1"/>`
+  const clipId = `dev-${scope}-avatar-clip`
+  return `<defs><clipPath id="${clipId}"><circle cx="${num(cx)}" cy="${num(cy)}" r="${num(r)}"/></clipPath></defs><image data-avatar="true" href="${dataUri}" x="${num(x)}" y="${num(y)}" width="${num(size)}" height="${num(size)}" clip-path="url(#${clipId})" preserveAspectRatio="xMidYMid slice"/><circle cx="${num(cx)}" cy="${num(cy)}" r="${num(r - 0.5)}" fill="none" ${borderStroke} stroke-width="1"/>`
 }
 
 /** Render a rounded-square clipped bazaar package icon. */
-function renderPackageIcon(index: number, pkgName: string, x: number, y: number, size: number, dataUri: string): string {
-  const clipId = `dev-pkg-icon-${index}`
+function renderPackageIcon(scope: string, index: number, pkgName: string, x: number, y: number, size: number, dataUri: string): string {
+  const clipId = `dev-${scope}-pkg-icon-${index}`
   return `<defs><clipPath id="${clipId}"><rect x="${num(x)}" y="${num(y)}" width="${num(size)}" height="${num(size)}" rx="3"/></clipPath></defs><image data-package-icon="${escapeXml(pkgName)}" href="${dataUri}" x="${num(x)}" y="${num(y)}" width="${num(size)}" height="${num(size)}" clip-path="url(#${clipId})" preserveAspectRatio="xMidYMid meet"/>`
 }
 
@@ -330,7 +351,7 @@ function computeLayout(profile: DeveloperProfile, options: DeveloperCardOptions)
  * avatar/icon. Emitting these once outside <switch> avoids duplicating a base64
  * avatar across both branches in bilingual `lang=auto` documents.
  */
-function renderCardChrome(profile: DeveloperProfile, options: DeveloperCardOptions, layout: LayoutMetrics): string {
+function renderCardChrome(profile: DeveloperProfile, options: DeveloperCardOptions, layout: LayoutMetrics, scope: string): string {
   const hide = new Set<DeveloperHideSection>(options.hide)
   const transparent = isTransparent(options)
   const dynamic = followsReader(options.theme)
@@ -360,7 +381,7 @@ function renderCardChrome(profile: DeveloperProfile, options: DeveloperCardOptio
     const centerY = layout.headerY + (layout.compact ? 12 : 14)
     if (profile.avatar && SAFE_AVATAR_DATA_URI.test(profile.avatar)) {
       const avatarSize = layout.compact ? 20 : 24
-      parts.push(renderAvatar(layout.padX, centerY - avatarSize / 2, avatarSize, profile.avatar, paint('border', 'stroke', 'dev-stroke-border')))
+      parts.push(renderAvatar(scope, layout.padX, centerY - avatarSize / 2, avatarSize, profile.avatar, paint('border', 'stroke', 'dev-stroke-border')))
     } else {
       const iconSize = layout.compact ? 15 : 18
       parts.push(bazaarIcon(layout.padX, centerY - iconSize / 2, iconSize, paint('downloads', 'stroke', 'dev-stroke-downloads')))
@@ -377,7 +398,7 @@ function renderCardChrome(profile: DeveloperProfile, options: DeveloperCardOptio
       const pkg = layout.visiblePackages[i]!
       if (!hasValidPackageIcon(pkg, showIcons)) continue
       const rowMid = layout.packagesListY + i * layout.packageRowHeight + layout.packageRowHeight / 2
-      parts.push(renderPackageIcon(i, pkg.name, iconX, rowMid - iconSize / 2, iconSize, pkg.icon!))
+      parts.push(renderPackageIcon(scope, i, pkg.name, iconX, rowMid - iconSize / 2, iconSize, pkg.icon!))
     }
   }
 
@@ -392,12 +413,15 @@ function renderCardChrome(profile: DeveloperProfile, options: DeveloperCardOptio
  */
 export function renderDeveloperCard(profile: DeveloperProfile, options: DeveloperCardOptions): string {
   const layout = computeLayout(profile, options)
+  const scope = svgScopeId(profile, options)
   const displayName = options.name || profile.owner
-  if (options.lang !== 'auto') return renderDeveloperDocument(profile, options, layout, options.lang)
-  const chrome = renderCardChrome(profile, options, layout)
-  const zh = renderDeveloperDocument(profile, options, layout, 'zh', true)
-  const en = renderDeveloperDocument(profile, options, layout, 'en', true)
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${num(layout.width)}" height="${num(layout.height)}" viewBox="0 0 ${num(layout.width)} ${num(layout.height)}" role="img" aria-labelledby="card-title card-desc" data-kind="developer" data-layout="${options.layout}" data-lang="auto" font-family="${FONT}"><title id="card-title">${escapeXml(displayName)} — SiYuan Bazaar</title><desc id="card-desc">SiYuan bazaar developer profile card / 思源集市开发者个人主页卡片</desc>${followsReader(options.theme) ? DEV_AUTO_STYLE : ''}${chrome}<switch><g systemLanguage="${CHINESE_LANGUAGES}" lang="zh-CN">${zh}</g><g lang="en">${en}</g></switch></svg>`
+  if (options.lang !== 'auto') return renderDeveloperDocument(profile, options, layout, options.lang, scope)
+  const chrome = renderCardChrome(profile, options, layout, scope)
+  const zh = renderDeveloperDocument(profile, options, layout, 'zh', scope, true)
+  const en = renderDeveloperDocument(profile, options, layout, 'en', scope, true)
+  const titleId = `dev-${scope}-title`
+  const descId = `dev-${scope}-desc`
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${num(layout.width)}" height="${num(layout.height)}" viewBox="0 0 ${num(layout.width)} ${num(layout.height)}" role="img" aria-labelledby="${titleId} ${descId}" data-kind="developer" data-layout="${options.layout}" data-lang="auto" font-family="${FONT}"><title id="${titleId}">${escapeXml(displayName)} — SiYuan Bazaar</title><desc id="${descId}">SiYuan bazaar developer profile card / 思源集市开发者个人主页卡片</desc>${followsReader(options.theme) ? DEV_AUTO_STYLE : ''}${chrome}<switch><g systemLanguage="${CHINESE_LANGUAGES}" lang="zh-CN">${zh}</g><g lang="en">${en}</g></switch></svg>`
 }
 
 function renderDeveloperDocument(
@@ -405,6 +429,7 @@ function renderDeveloperDocument(
   options: DeveloperCardOptions,
   layout: LayoutMetrics,
   lang: ResolvedLanguage,
+  scope: string,
   bodyOnly = false,
 ): string {
   const hide = new Set<DeveloperHideSection>(options.hide)
@@ -415,6 +440,8 @@ function renderDeveloperDocument(
   const dynamic = followsReader(options.theme)
   const palette = options.theme === 'dark' ? PALETTE.dark : PALETTE.light
   const displayName = options.name || profile.owner
+  const titleId = `dev-${scope}-title`
+  const descId = `dev-${scope}-desc`
 
   const paint = (name: PaletteKey, kind: 'fill' | 'stroke', cls = `dev-${name}`): string =>
     dynamic ? `class="${cls}" ${kind}="${PALETTE.light[name]}"` : `${kind}="${palette[name]}"`
@@ -422,11 +449,11 @@ function renderDeveloperDocument(
   const svg: string[] = bodyOnly
     ? []
     : [
-        `<svg xmlns="http://www.w3.org/2000/svg" width="${num(layout.width)}" height="${num(layout.height)}" viewBox="0 0 ${num(layout.width)} ${num(layout.height)}" role="img" aria-labelledby="card-title card-desc" data-kind="developer" data-layout="${options.layout}" data-lang="${lang}" font-family="${FONT}">`,
-        `<title id="card-title">${escapeXml(displayName)} — ${lang === 'zh' ? '思源集市' : 'SiYuan Bazaar'}</title>`,
-        `<desc id="card-desc">${escapeXml(lang === 'zh' ? '思源集市开发者个人主页卡片' : 'SiYuan bazaar developer profile card')}</desc>`,
+        `<svg xmlns="http://www.w3.org/2000/svg" width="${num(layout.width)}" height="${num(layout.height)}" viewBox="0 0 ${num(layout.width)} ${num(layout.height)}" role="img" aria-labelledby="${titleId} ${descId}" data-kind="developer" data-layout="${options.layout}" data-lang="${lang}" font-family="${FONT}">`,
+        `<title id="${titleId}">${escapeXml(displayName)} — ${lang === 'zh' ? '思源集市' : 'SiYuan Bazaar'}</title>`,
+        `<desc id="${descId}">${escapeXml(lang === 'zh' ? '思源集市开发者个人主页卡片' : 'SiYuan bazaar developer profile card')}</desc>`,
         ...(dynamic ? [DEV_AUTO_STYLE] : []),
-        renderCardChrome(profile, options, layout),
+        renderCardChrome(profile, options, layout, scope),
       ]
 
   // Header text (avatar or fallback icon is drawn in renderCardChrome)
@@ -571,7 +598,7 @@ function renderDeveloperDocument(
     const barY = layout.typesY
     const barHeight = 5
     const totalTyped = layout.typeEntries.reduce((sum, entry) => sum + entry.count, 0)
-    const clipId = `type-bar-${lang}`
+    const clipId = `dev-${scope}-type-bar-${lang}`
     svg.push(
       `<defs><clipPath id="${clipId}"><rect x="${num(layout.padX)}" y="${num(barY)}" width="${num(layout.innerWidth)}" height="${barHeight}" rx="2.5"/></clipPath></defs>`,
     )

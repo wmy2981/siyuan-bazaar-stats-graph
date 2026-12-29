@@ -308,6 +308,20 @@ describe('structured developer data', () => {
     expect(byName.packages.map((p) => p.name)).toEqual(['alpha-plugin', 'beta-theme', 'gamma-plugin'])
   })
 
+  it('sorts delta24h deterministically when multiple packages lack downloadDelta24h', () => {
+    const withMissing: DeveloperData = {
+      ...sampleDev,
+      packages: [
+        { ...sampleDev.packages[2]!, name: 'missing-low', downloads: 10, downloadDelta24h: undefined },
+        { ...sampleDev.packages[2]!, name: 'negative-delta', downloads: 5, downloadDelta24h: -2 },
+        { ...sampleDev.packages[2]!, name: 'missing-high', downloads: 200, downloadDelta24h: undefined },
+        { ...sampleDev.packages[2]!, name: 'positive-delta', downloads: 1, downloadDelta24h: 3 },
+      ],
+    }
+    const result = buildDeveloperData(withMissing, { owner: 'DevUser', sort: 'delta24h', lang: 'en' }, 'https://charts.test', 'u', '2026-09-25T00:05:00.000Z')
+    expect(result.packages.map((p) => p.name)).toEqual(['positive-delta', 'negative-delta', 'missing-high', 'missing-low'])
+  })
+
   it('omits aggregated distribution when any rated package lacks a five-star histogram', () => {
     const partial: DeveloperData = {
       ...sampleDev,
@@ -333,6 +347,8 @@ describe('structured error payloads and status mapping', () => {
     expect(errorHttpStatus('renderFailed')).toBe(500)
     expect(isUpstreamError('dataSourceUnavailable')).toBe(true)
     expect(isUpstreamError('dataSourceError')).toBe(true)
+    expect(isUpstreamError('unsupportedSchema')).toBe(false)
+    expect(isUpstreamError('renderFailed')).toBe(false)
     expect(isUpstreamError('packageNotFound')).toBe(false)
     expect(isUpstreamError('unknownSort')).toBe(false)
   })

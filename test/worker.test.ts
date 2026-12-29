@@ -848,4 +848,51 @@ describe('Structured JSON Data Worker', () => {
       vi.mocked(fetch).mockImplementation(implementation)
     }
   })
+
+  it('never replays stale cache for unsupportedSchema and short-caches 404 errors', async () => {
+    const entries = new Map<string, { response: Response; expiresAt: number }>()
+    const implementation = vi.mocked(fetch).getMockImplementation()!
+    vi.useFakeTimers().setSystemTime(new Date('2026-10-25T00:00:00Z'))
+    try {
+      vi.mocked(caches.default.put).mockImplementation(async (request, response) => {
+        const maxAge = Number(/s-maxage=(\d+)/.exec(response.headers.get('cache-control'))?.[1])
+        entries.set((request as Request).url, { response: response.clone(), expiresAt: Date.now() + maxAge * 1000 })
+      })
+      vi.mocked(caches.default.match).mockImplementation(async (request) => {
+        const entry = request instanceof Request ? entries.get(request.url) : undefined
+        return entry && entry.expiresAt > Date.now() ? entry.response.clone() : undefined
+      })
+
+      // Warm cache and 24h stale copy for both SVG and JSON routes.
+      await worker.fetch(new Request('https://charts.test/api/chart/owner/repo'))
+      await worker.fetch(new Request('https://charts.test/api/data/chart/owner/repo'))
+
+      // Advance past 30m TTL and bump upstream schema to 2 -> must NOT serve stale cache.
+      vi.setSystemTime(Date.now() + 1801_000)
+      vi.mocked(fetch).mockImplementation(async () => Response.json({ ...summary, schema: 2 }))
+      const svgRes = await worker.fetch(new Request('https://charts.test/api/chart/owner/repo?lang=en'))
+      expect(svgRes.headers.get('x-chart-status')).toBe('error')
+      expect(await svgRes.text()).toContain('Unsupported upstream data format')
+
+      const jsonRes = await worker.fetch(new Request('https://charts.test/api/data/chart/owner/repo'))
+      expect(jsonRes.status).toBe(502)
+      expect(((await jsonRes.json()) as { error: { code: string } }).error.code).toBe('unsupportedSchema')
+
+      // 404 responses are cached in caches.default for 60s without touching _stale=1.
+      vi.mocked(fetch).mockImplementation(implementation)
+      const firstMiss = await worker.fetch(new Request('https://charts.test/api/data/developer/nobody'))
+      expect(firstMiss.status).toBe(404)
+      expect(firstMiss.headers.get('x-cache')).toBe('MISS')
+      expect(entries.has('https://charts.test/api/data/developer/nobody')).toBe(true)
+      expect(entries.has('https://charts.test/api/data/developer/nobody?_stale=1')).toBe(false)
+
+      const cached404 = await worker.fetch(new Request('https://charts.test/api/data/developer/nobody'))
+      expect(cached404.status).toBe(404)
+      expect(cached404.headers.get('x-cache')).toBe('HIT')
+    } finally {
+      vi.useRealTimers()
+      vi.mocked(caches.default.match).mockResolvedValue(undefined)
+      vi.mocked(fetch).mockImplementation(implementation)
+    }
+  })
 })

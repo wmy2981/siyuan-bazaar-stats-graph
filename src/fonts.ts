@@ -35,16 +35,34 @@ const MAX_FONT_CSS_BYTES = 64 * 1024
 /** Cap on one TrueType subset binary so an unexpected full font never exhausts Worker memory. */
 const MAX_FONT_BYTES = 2 * 1024 * 1024
 
-/** Decode basic XML character references inside <text> nodes so font subsetting sees drawn glyphs. */
+/** Shared Latin + chart punctuation subset so pure-Latin Noto Sans requests reuse one edge cache entry. */
+const LATIN_BASE_SUBSET = ' !"#$%&\'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~·—…★'
+
+/** Decode named and numeric XML character references inside <text> nodes so font subsetting sees drawn glyphs. */
 function decodeXml(value: string): string {
-  return value.replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&quot;', '"').replaceAll('&apos;', "'").replaceAll('&amp;', '&')
+  return value
+    .replaceAll('&lt;', '<')
+    .replaceAll('&gt;', '>')
+    .replaceAll('&quot;', '"')
+    .replaceAll('&apos;', "'")
+    .replaceAll('&#39;', "'")
+    .replace(/&#(\d+);/g, (raw, code: string) => {
+      const cp = Number(code)
+      return Number.isInteger(cp) && cp >= 0x20 && cp <= 0x10ffff && !(cp >= 0xd800 && cp <= 0xdfff) ? String.fromCodePoint(cp) : raw
+    })
+    .replace(/&#x([0-9a-fA-F]+);/g, (raw, hex: string) => {
+      const cp = parseInt(hex, 16)
+      return Number.isInteger(cp) && cp >= 0x20 && cp <= 0x10ffff && !(cp >= 0xd800 && cp <= 0xdfff) ? String.fromCodePoint(cp) : raw
+    })
+    .replaceAll('&amp;', '&')
 }
 
-/** Characters the document actually draws, which is exactly what the subset needs. */
+/** Characters the document actually draws (including nested <tspan> children), which is what the subset needs. */
 function drawnText(svg: string): string {
   const characters = new Set<string>()
-  for (const match of svg.matchAll(/<text[^>]*>([^<]*)<\/text>/g)) {
-    for (const character of decodeXml(match[1])) {
+  for (const match of svg.matchAll(/<text\b[^>]*>([\s\S]*?)<\/text>/g)) {
+    const inner = match[1]!.replace(/<[^>]+>/g, '')
+    for (const character of decodeXml(inner)) {
       if ((character.codePointAt(0) ?? 0) > 0x1f) characters.add(character)
     }
   }
@@ -108,7 +126,11 @@ function fontUrls(css: string): string[] {
 export async function loadFonts(svg: string, lang: ResolvedLanguage): Promise<{ buffers: Uint8Array[]; family: string }> {
   const raw = drawnText(svg)
   const family = lang === 'zh' || CJK_GLYPHS.test(raw) ? FAMILIES.zh : FAMILIES[lang]
-  const text = encodeURIComponent(raw)
+  // Pure-Latin Noto Sans subsets are tiny even with full printable ASCII, so unioning
+  // with a fixed base set lets different English charts and custom names share one
+  // Google Fonts CSS and TrueType cache entry instead of fragmenting per glyph set.
+  const subset = family === FAMILIES.en ? [...new Set([...LATIN_BASE_SUBSET, ...raw])].sort().join('') : raw
+  const text = encodeURIComponent(subset)
   const stylesheet = `https://fonts.googleapis.com/css2?family=${family.replaceAll(' ', '+')}:wght@${WEIGHTS}&text=${text}`
   const cssBytes = await cachedBytes(stylesheet, MAX_FONT_CSS_BYTES, { 'User-Agent': TTF_USER_AGENT })
   if (!cssBytes) {

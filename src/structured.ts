@@ -10,6 +10,7 @@
 import type { ChartLanguage, Metric } from './chart'
 import {
   ChartError,
+  packageKey,
   type DeveloperData,
   type LocalizedMeta,
   type PackageData,
@@ -296,9 +297,39 @@ export function errorHttpStatus(code: ErrorCode): number {
   }
 }
 
-/** True when a failure is an upstream/internal fault eligible for 24h stale fallback. */
+/**
+ * True when a failure is a transient upstream outage eligible for 24h stale
+ * cache fallback. Contract mismatches (`unsupportedSchema`) and local failures
+ * (`renderFailed`) are excluded so breaking changes surface immediately.
+ */
 export function isUpstreamError(code: ErrorCode): boolean {
-  return errorHttpStatus(code) >= 500
+  switch (code) {
+    case 'dataSourceUnavailable':
+    case 'dataSourceError':
+    case 'dataSourceInvalid':
+    case 'historyUnavailable':
+    case 'historyTooLarge':
+    case 'historyMalformed':
+      return true
+    default:
+      return false
+  }
+}
+
+/**
+ * True when an error response should be short-cached (60s) in `caches.default`
+ * to absorb burst traffic against missing resources or upstream outages.
+ */
+export function isCacheableError(code: ErrorCode): boolean {
+  switch (code) {
+    case 'packageNotFound':
+    case 'developerNotFound':
+    case 'noPackagesInType':
+    case 'noHistoryInRange':
+      return true
+    default:
+      return isUpstreamError(code)
+  }
 }
 
 /** Build a structured REST JSON error payload with bilingual text and hints. */
@@ -560,7 +591,16 @@ function sortDeveloperPackages(packages: readonly RichDeveloperPackage[], sort: 
     case 'ratings':
       return copy.sort((a, b) => (b.rating?.count ?? 0) - (a.rating?.count ?? 0) || (b.rating?.average ?? -1) - (a.rating?.average ?? -1) || byDownloads(a, b))
     case 'delta24h':
-      return copy.sort((a, b) => (b.downloadDelta24h ?? Number.NEGATIVE_INFINITY) - (a.downloadDelta24h ?? Number.NEGATIVE_INFINITY) || byDownloads(a, b))
+      return copy.sort((a, b) => {
+        const hasA = a.downloadDelta24h !== undefined
+        const hasB = b.downloadDelta24h !== undefined
+        if (hasA !== hasB) return hasA ? -1 : 1
+        if (hasA && hasB) {
+          const diff = b.downloadDelta24h! - a.downloadDelta24h!
+          if (diff !== 0) return diff
+        }
+        return byDownloads(a, b)
+      })
     case 'updated':
       return copy.sort((a, b) => (b.updatedAt ?? -1) - (a.updatedAt ?? -1) || byDownloads(a, b))
     case 'name':
@@ -655,7 +695,7 @@ export function buildDeveloperData(
   const returned = options.limit === undefined ? sorted : sorted.slice(0, options.limit)
 
   const packages: DeveloperPackageDetail[] = returned.map((pkg, index) => {
-    const loc = localizedMap?.get(pkg.name)
+    const loc = localizedMap?.get(packageKey(pkg)) ?? localizedMap?.get(pkg.name)
     const encodedRepo = encodeRepoPath(pkg.repo)
     return {
       rank: index + 1,

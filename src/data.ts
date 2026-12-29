@@ -11,8 +11,14 @@ import { localizeError, type ErrorCode, type ErrorValues } from './i18n'
 
 /** Official SiYuan bazaar catalog (Qiniu CDN); used only to resolve a name. */
 const INDEX_URL = 'https://bazaar.b3logfile.com/bazaar/index.json'
+/** Default SiYuan version sent to the official bazaar stage hash endpoint (overridable via SIYUAN_VERSION). */
+const DEFAULT_SIYUAN_VERSION = '3.8.0'
+const SIYUAN_VERSION_PATTERN = /^[0-9A-Za-z._-]{1,32}$/
 /** Official SiYuan version endpoint returning the current bazaar stage hash. */
-const BAZAAR_VERSION_URL = 'https://siyuan-sync.b3logfile.com/apis/siyuan/version?ver=3.8.0'
+const bazaarVersionUrl = (version?: string): string => {
+  const ver = version && SIYUAN_VERSION_PATTERN.test(version.trim()) ? version.trim() : DEFAULT_SIYUAN_VERSION
+  return `https://siyuan-sync.b3logfile.com/apis/siyuan/version?ver=${encodeURIComponent(ver)}`
+}
 /** Official SiYuan bazaar stage catalog base URL (immutable per hash). */
 const BAZAAR_STAGE_URL = 'https://oss.b3logfile.com/bazaar@'
 /** Generated stats site: package name lookup and per-package history. */
@@ -865,6 +871,11 @@ export async function loadAvatar(owner: string): Promise<string | undefined> {
   return result?.dataUri
 }
 
+/** Composite key scoping a package name by its bazaar category to avoid cross-type collisions. */
+export function packageKey(pkg: { name: string; type?: PackageType }): string {
+  return pkg.type ? `${pkg.type}:${pkg.name}` : pkg.name
+}
+
 export interface PackageIconBudget {
   /** Use stricter per-icon and total payload caps suited for resvg PNG rasterisation. */
   png?: boolean
@@ -896,7 +907,7 @@ export async function loadPackageIcons(packages: readonly DeveloperPackage[], bu
     if (!item) continue
     if (totalBytes + item.byteLength > maxTotalBytes) continue
     totalBytes += item.byteLength
-    icons.set(packages[i]!.name, item.dataUri)
+    icons.set(packageKey(packages[i]!), item.dataUri)
   }
   return icons
 }
@@ -998,27 +1009,33 @@ function extractLocalizedText(raw: unknown): { en?: string; zh?: string } | unde
  */
 export async function loadLocalizedMeta(
   packages: readonly { name: string; displayName: string; description?: string; type?: PackageType }[],
+  siyuanVersion?: string,
 ): Promise<Map<string, LocalizedMeta>> {
   const result = new Map<string, LocalizedMeta>()
   if (!packages.length) return result
-  const wantedNames = new Set(packages.map((pkg) => pkg.name))
+  const wantedKeys = new Set(packages.map((pkg) => packageKey(pkg)))
   const typesToFetch = [...new Set(packages.map((pkg) => pkg.type).filter((type): type is PackageType => Boolean(type)))]
 
   if (typesToFetch.length) {
-    const version = await cachedJson<{ bazaar?: unknown }>(BAZAAR_VERSION_URL, BAZAAR_VERSION_CACHE_CONTROL)
+    const version = await cachedJson<{ bazaar?: unknown }>(bazaarVersionUrl(siyuanVersion), BAZAAR_VERSION_CACHE_CONTROL)
     const hash = typeof version?.bazaar === 'string' && BAZAAR_HASH_PATTERN.test(version.bazaar) ? version.bazaar : undefined
     if (hash) {
       const stages = await Promise.all(
-        typesToFetch.map((type) => cachedJson<BazaarStageFile>(`${BAZAAR_STAGE_URL}${hash}/stage/${type}.json`, BAZAAR_STAGE_CACHE_CONTROL)),
+        typesToFetch.map(async (type) => ({
+          type,
+          stage: await cachedJson<BazaarStageFile>(`${BAZAAR_STAGE_URL}${hash}/stage/${type}.json`, BAZAAR_STAGE_CACHE_CONTROL),
+        })),
       )
-      for (const stage of stages) {
+      for (const { type, stage } of stages) {
         for (const repo of stage?.repos ?? []) {
           const pkg = repo.package
-          if (!pkg?.name || !wantedNames.has(pkg.name)) continue
+          if (!pkg?.name) continue
+          const key = packageKey({ name: pkg.name, type })
+          if (!wantedKeys.has(key)) continue
           const displayNames = extractLocalizedText(pkg.displayName)
           const descriptions = extractLocalizedText(pkg.description)
           if (displayNames || descriptions) {
-            result.set(pkg.name, {
+            result.set(key, {
               displayNames: displayNames ?? {},
               descriptions: descriptions ?? {},
             })
@@ -1029,10 +1046,11 @@ export async function loadLocalizedMeta(
   }
 
   for (const pkg of packages) {
-    const existing = result.get(pkg.name)
+    const key = packageKey(pkg)
+    const existing = result.get(key)
     const fallbackEn = CJK_CHARS.test(pkg.displayName) ? pkg.name : pkg.displayName
     const descEnFallback = pkg.description && !CJK_CHARS.test(pkg.description) ? pkg.description : undefined
-    result.set(pkg.name, {
+    result.set(key, {
       displayNames: {
         en: existing?.displayNames.en ?? fallbackEn,
         zh: existing?.displayNames.zh ?? pkg.displayName,
@@ -1056,10 +1074,10 @@ export async function loadLocalizedMeta(
  * official catalog is unavailable, English falls back to the ASCII package slug
  * whenever the summary display name contains CJK characters.
  */
-export async function loadLocalizedNames(packages: readonly DeveloperPackage[]): Promise<Map<string, { en?: string; zh?: string }>> {
-  const meta = await loadLocalizedMeta(packages)
+export async function loadLocalizedNames(packages: readonly DeveloperPackage[], siyuanVersion?: string): Promise<Map<string, { en?: string; zh?: string }>> {
+  const meta = await loadLocalizedMeta(packages, siyuanVersion)
   const result = new Map<string, { en?: string; zh?: string }>()
-  for (const [name, value] of meta) result.set(name, value.displayNames)
+  for (const [key, value] of meta) result.set(key, value.displayNames)
   return result
 }
 

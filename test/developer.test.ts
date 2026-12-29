@@ -183,7 +183,14 @@ describe('developer profile card SVG', () => {
     const dataUri = 'data:image/png;base64,iVBORw0KGgo='
     const withAvatar = renderDeveloperCard({ ...sampleProfile, avatar: dataUri }, baseOptions)
     expect(withAvatar).toContain(`data-avatar="true" href="${dataUri}"`)
-    expect(withAvatar).toContain('clipPath id="dev-avatar-clip"')
+    expect(withAvatar).toMatch(/clipPath id="dev-[0-9a-f]{8}-avatar-clip"/)
+    // Two cards for different owners use distinct <defs> clipPath IDs so inline SVGs never collide.
+    const otherAvatar = renderDeveloperCard({ ...sampleProfile, owner: 'other-dev', avatar: dataUri }, { ...baseOptions, owner: 'other-dev' })
+    const idA = /clipPath id="(dev-[0-9a-f]{8}-avatar-clip)"/.exec(withAvatar)?.[1]
+    const idB = /clipPath id="(dev-[0-9a-f]{8}-avatar-clip)"/.exec(otherAvatar)?.[1]
+    expect(idA).toBeTruthy()
+    expect(idB).toBeTruthy()
+    expect(idA).not.toBe(idB)
     // Even for bilingual lang=auto cards, the avatar is emitted once outside <switch>.
     expect(withAvatar.match(/data-avatar="true"/g)).toHaveLength(1)
 

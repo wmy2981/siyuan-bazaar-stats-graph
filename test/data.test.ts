@@ -293,8 +293,8 @@ describe('developer data', () => {
       { name: 'some-settings-siyuan', displayName: '一些设置', type: 'plugins', repo: 'wmy2981/some-settings-siyuan', downloads: 385, ratingCount: 2 },
       { name: 'encoded-pkg', displayName: '甲 & 乙', type: 'plugins', repo: 'wmy2981/encoded-pkg', downloads: 100, ratingCount: 0 },
     ])
-    expect(names.get('some-settings-siyuan')).toEqual({ en: 'Some Settings', zh: '一些设置' })
-    expect(names.get('encoded-pkg')).toEqual({ en: 'A & B', zh: '甲 & 乙' })
+    expect(names.get('plugins:some-settings-siyuan')).toEqual({ en: 'Some Settings', zh: '一些设置' })
+    expect(names.get('plugins:encoded-pkg')).toEqual({ en: 'A & B', zh: '甲 & 乙' })
   })
 
   it('falls back to the package slug for English when catalog lookup fails on CJK summary names', async () => {
@@ -305,8 +305,8 @@ describe('developer data', () => {
       { name: 'some-settings-siyuan', displayName: '一些设置', type: 'plugins', repo: 'wmy2981/some-settings-siyuan', downloads: 385, ratingCount: 2 },
       { name: 'opencode-go-siyuan', displayName: 'OpenCode Go', type: 'plugins', repo: 'wmy2981/opencode-go-siyuan', downloads: 184, ratingCount: 1 },
     ])
-    expect(names.get('some-settings-siyuan')).toEqual({ en: 'some-settings-siyuan', zh: '一些设置' })
-    expect(names.get('opencode-go-siyuan')).toEqual({ en: 'OpenCode Go', zh: 'OpenCode Go' })
+    expect(names.get('plugins:some-settings-siyuan')).toEqual({ en: 'some-settings-siyuan', zh: '一些设置' })
+    expect(names.get('plugins:opencode-go-siyuan')).toEqual({ en: 'OpenCode Go', zh: 'OpenCode Go' })
   })
 
   it('fetches allowed package icons in parallel and omits missing, failing or disallowed icons', async () => {
@@ -346,10 +346,10 @@ describe('developer data', () => {
       },
       { name: 'no-icon-pkg', displayName: 'None', type: 'plugins', repo: 'wmy2981/no-icon-pkg', downloads: 10, ratingCount: 0 },
     ])
-    expect(icons.get('ok-pkg')).toBe('data:image/png;base64,iVBORw==')
-    expect(icons.has('down-pkg')).toBe(false)
-    expect(icons.has('evil-pkg')).toBe(false)
-    expect(icons.has('no-icon-pkg')).toBe(false)
+    expect(icons.get('plugins:ok-pkg')).toBe('data:image/png;base64,iVBORw==')
+    expect(icons.has('plugins:down-pkg')).toBe(false)
+    expect(icons.has('plugins:evil-pkg')).toBe(false)
+    expect(icons.has('plugins:no-icon-pkg')).toBe(false)
   })
 
   it('loads rich package data including five-star histograms, deltas, sparklines and summary metadata', async () => {
@@ -452,10 +452,33 @@ describe('developer data', () => {
     expect(data.packages[0]?.rating?.distribution).toEqual([0, 0, 0, 0, 2])
 
     const meta = await loadLocalizedMeta(data.packages)
-    expect(meta.get('alpha-plugin')).toEqual({
+    expect(meta.get('plugins:alpha-plugin')).toEqual({
       displayNames: { en: 'Alpha Plugin', zh: 'Alpha 插件' },
       descriptions: { en: 'Alpha description', zh: 'Alpha 描述' },
     })
+  })
+
+  it('keeps localized metadata distinct for same-name packages across types and honors custom SiYuan version', async () => {
+    mockFetch({
+      'https://siyuan-sync.b3logfile.com/apis/siyuan/version?ver=3.9.0': () => Response.json({ bazaar: 'abcdef1234567890' }),
+      'https://oss.b3logfile.com/bazaar@abcdef1234567890/stage/plugins.json': () =>
+        Response.json({
+          repos: [{ package: { name: 'shared-name', displayName: { default: 'Shared Plugin', 'zh-CN': '同名插件' } } }],
+        }),
+      'https://oss.b3logfile.com/bazaar@abcdef1234567890/stage/themes.json': () =>
+        Response.json({
+          repos: [{ package: { name: 'shared-name', displayName: { default: 'Shared Theme', 'zh-CN': '同名主题' } } }],
+        }),
+    })
+    const meta = await loadLocalizedMeta(
+      [
+        { name: 'shared-name', displayName: '同名插件', type: 'plugins' },
+        { name: 'shared-name', displayName: '同名主题', type: 'themes' },
+      ],
+      '3.9.0',
+    )
+    expect(meta.get('plugins:shared-name')?.displayNames).toEqual({ en: 'Shared Plugin', zh: '同名插件' })
+    expect(meta.get('themes:shared-name')?.displayNames).toEqual({ en: 'Shared Theme', zh: '同名主题' })
   })
 
   it('blocks icon and avatar redirects to disallowed hosts while allowing GitHub avatar redirects', async () => {
@@ -490,7 +513,7 @@ describe('developer data', () => {
         ratingCount: 0,
       },
     ])
-    expect(icons.has('open-redirect')).toBe(false)
+    expect(icons.has('plugins:open-redirect')).toBe(false)
     expect(await loadAvatar('gooduser')).toBe('data:image/png;base64,iVBORw==')
     expect(await loadAvatar('badredirect')).toBeUndefined()
     expect(fetched.some((url) => url.includes('evil.example'))).toBe(false)
@@ -592,9 +615,9 @@ describe('developer data', () => {
     ]
     // In PNG mode: per-icon cap is 64 KiB (b=80 KiB rejected), and with custom 120 KiB total cap only a + c fit.
     const pngIcons = await loadPackageIcons(pkgs, { png: true, maxTotalBytes: 120 * 1024 })
-    expect(pngIcons.has('a')).toBe(true)
-    expect(pngIcons.has('b')).toBe(false)
-    expect(pngIcons.has('c')).toBe(true)
-    expect(pngIcons.has('d')).toBe(false)
+    expect(pngIcons.has('plugins:a')).toBe(true)
+    expect(pngIcons.has('plugins:b')).toBe(false)
+    expect(pngIcons.has('plugins:c')).toBe(true)
+    expect(pngIcons.has('plugins:d')).toBe(false)
   })
 })

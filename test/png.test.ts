@@ -103,6 +103,31 @@ describe('PNG fonts', () => {
       fetchMock.mockRestore()
     }
   })
+
+  it('extracts nested tspan text and numeric XML entities and reuses one Latin font URL', async () => {
+    const urls: string[] = []
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input)
+      urls.push(url)
+      if (url.includes('fonts.googleapis.com')) return new Response(css('https://fonts.gstatic.com/s/sub.ttf'))
+      return new Response(new Uint8Array([1, 2]))
+    })
+    try {
+      await loadFonts('<svg><text>Alpha <tspan>Beta</tspan></text></svg>', 'en')
+      await loadFonts('<svg><text>Gamma 123</text></svg>', 'en')
+      const cssUrls = urls.filter((u) => u.includes('fonts.googleapis.com'))
+      expect(cssUrls).toHaveLength(2)
+      expect(cssUrls[0]).toBe(cssUrls[1])
+
+      urls.length = 0
+      const { family } = await loadFonts('<svg><text><tspan>&#x4e2d;&#25991;</tspan></text></svg>', 'en')
+      expect(family).toBe('Noto Sans SC')
+      const zhStylesheet = new URL(urls.find((u) => u.includes('fonts.googleapis.com'))!)
+      expect(zhStylesheet.searchParams.get('text')).toBe('中文')
+    } finally {
+      fetchMock.mockRestore()
+    }
+  })
 })
 
 describe('PNG rasteriser recovery', () => {
