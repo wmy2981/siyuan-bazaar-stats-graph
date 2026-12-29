@@ -35,8 +35,16 @@ const SNAPSHOT_CONCURRENCY = 3
 const MAX_REDIRECTS = 3
 /** Cap on a fetched GitHub avatar so an oversized image never bloats an SVG card. */
 const MAX_AVATAR_BYTES = 128 * 1024
-/** Cap on a fetched bazaar package icon so oversized icons fall back cleanly. */
+/** Cap on a fetched bazaar package icon in SVG mode so oversized icons fall back cleanly. */
 const MAX_ICON_BYTES = 160 * 1024
+/** Stricter per-icon cap when rasterising developer cards to PNG via resvg. */
+const MAX_PNG_ICON_BYTES = 64 * 1024
+/** Total raw byte budget across all embedded package icons in SVG mode. */
+const MAX_SVG_TOTAL_ICON_BYTES = 640 * 1024
+/** Total raw byte budget across all embedded package icons in PNG mode. */
+const MAX_PNG_TOTAL_ICON_BYTES = 256 * 1024
+/** Edge cache lifetime for upstream summary.json (2 minutes). */
+const SUMMARY_CACHE_CONTROL = 'public, max-age=120, s-maxage=120'
 /** Edge cache lifetime for fetched GitHub avatars (24 hours). */
 const AVATAR_CACHE_CONTROL = 'public, max-age=86400'
 /** Edge cache lifetime for hash-pinned bazaar package icons (24 hours). */
@@ -53,6 +61,27 @@ const BAZAAR_HASH_PATTERN = /^[a-f0-9]{7,40}$/
 const CJK_CHARS = /[\u3000-\u9fff\uf900-\ufaff\uff00-\uffef]/
 /** Safe raster MIME types accepted for inline SVG data-URI avatars. */
 const AVATAR_MIME_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp'])
+
+/** Background task scheduler registered by the Worker entry point (defaults to fire-and-forget in tests). */
+let cacheScheduler: (promise: Promise<unknown>) => void = (promise) => {
+  void promise.catch(() => {})
+}
+
+/** Register the Worker's `waitUntil` handler so best-effort cache writes never block response latency. */
+export function setCacheScheduler(scheduler: (promise: Promise<unknown>) => void): void {
+  cacheScheduler = scheduler
+}
+
+/** Best-effort asynchronous `caches.default.put()` scheduled off the critical response path. */
+export function scheduleCachePut(request: RequestInfo | URL, response: Response): void {
+  if (typeof caches === 'undefined') return
+  try {
+    const task = Promise.resolve(caches.default.put(request, response)).catch(() => {})
+    cacheScheduler(task)
+  } catch {
+    /* caching is best-effort */
+  }
+}
 /**
  * Format version of the upstream `/data/` artifacts, which carry it as `schema`.
  * Upstream freezes the field names and entry URLs but bumps this number when the
@@ -395,8 +424,25 @@ const repoNames = (repo: unknown): string[] => {
   return parts ? [`${parts[0]}/${parts[1]}`.toLowerCase()] : []
 }
 
-/** Fetch summary.json (GitHub Pages mirror first, primary host second) and validate schema. */
+/** Fetch summary.json (short-TTL edge cache, then GitHub Pages mirror, then primary host) and validate schema. */
 async function loadSummary(): Promise<Summary> {
+  const cacheKey = new Request(SUMMARY_URL, { method: 'GET' })
+  if (typeof caches !== 'undefined') {
+    try {
+      const hit = await caches.default.match(cacheKey)
+      if (hit) {
+        const bytes = await readBytesWithLimit(hit, MAX_JSON_BYTES)
+        if (bytes) {
+          const cached = JSON.parse(new TextDecoder().decode(bytes)) as Summary
+          assertSchema(cached)
+          return cached
+        }
+      }
+    } catch (cause) {
+      if (cause instanceof ChartError) throw cause
+      /* fall through to network */
+    }
+  }
   let summary: Summary
   try {
     summary = await json(SUMMARY_MIRROR_URL)
@@ -404,30 +450,38 @@ async function loadSummary(): Promise<Summary> {
     summary = await json(SUMMARY_URL)
   }
   assertSchema(summary)
+  scheduleCachePut(
+    cacheKey,
+    new Response(JSON.stringify(summary), {
+      headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': SUMMARY_CACHE_CONTROL },
+    }),
+  )
   return summary
 }
 
 /**
- * Map owner/repo to a bazaar package name.
+ * Map owner/repo to a bazaar package name and its optional summary record.
  *
  * The summary mirror lists repository URLs, so it is the cheapest lookup; the
  * official catalog is only consulted when the mirror has no entry (typically for
  * packages published after the last stats collection). A miss in both is a
  * user-facing "package not found".
  */
-async function resolvePackage(repo: string): Promise<string> {
+async function resolvePackageEntry(repo: string): Promise<{ name: string; summary: Summary; summaryPkg?: SummaryPackage }> {
   const wanted = repo.toLowerCase()
   const summary = await loadSummary()
-  const found = summary.packages?.find((item) => repoNames(item.repo).includes(wanted))
-  if (found) return found.name
-  try {
-    const index = await json<Record<string, unknown>>(INDEX_URL)
-    const fallback = findInIndex(index, wanted)
-    if (fallback) return fallback
-  } catch {
-    // Preserve the actionable not-found response if the secondary index is unavailable.
+  const summaryPkg = summary.packages?.find((item) => repoNames(item.repo).includes(wanted))
+  let name = summaryPkg?.name
+  if (!name) {
+    try {
+      const index = await json<Record<string, unknown>>(INDEX_URL)
+      name = findInIndex(index, wanted)
+    } catch {
+      // Preserve the actionable not-found response if the secondary index is unavailable.
+    }
   }
-  throw new ChartError('packageNotFound', { repo })
+  if (!name) throw new ChartError('packageNotFound', { repo })
+  return { name, summary, summaryPkg }
 }
 
 /** Resolve one summary rating entry into exact weighted sum, count and optional histogram. */
@@ -486,11 +540,16 @@ function extractSummaryMeta(summary: Summary): SummaryMeta {
   }
 }
 
-/**
- * Load all detailed package metadata owned by a GitHub account for the
- * structured developer data API.
- */
-export async function loadDeveloperData(owner: string, types?: PackageType[]): Promise<DeveloperData> {
+/** Shared owner + optional package-type lookup over summary.json. */
+async function resolveDeveloperEntries(
+  owner: string,
+  types?: PackageType[],
+): Promise<{
+  summary: Summary
+  canonicalOwner: string
+  owned: { item: SummaryPackage; owner: string; repo: string }[]
+  matched: { item: SummaryPackage; owner: string; repo: string }[]
+}> {
   const wanted = owner.toLowerCase()
   const summary = await loadSummary()
   const owned: { item: SummaryPackage; owner: string; repo: string }[] = []
@@ -502,6 +561,23 @@ export async function loadDeveloperData(owner: string, types?: PackageType[]): P
   }
   if (!owned.length) throw new ChartError('developerNotFound', { owner })
   const canonicalOwner = owned[0]!.owner
+  const typeSet = types?.length ? new Set<PackageType>(types) : undefined
+  const matched = typeSet
+    ? owned.filter(({ item }) => {
+        const pkgType = normalizePackageType(item.type)
+        return pkgType !== undefined && typeSet.has(pkgType)
+      })
+    : owned
+  if (!matched.length) throw new ChartError('noPackagesInType', { owner: canonicalOwner })
+  return { summary, canonicalOwner, owned, matched }
+}
+
+/**
+ * Load all detailed package metadata owned by a GitHub account for the
+ * structured developer data API.
+ */
+export async function loadDeveloperData(owner: string, types?: PackageType[]): Promise<DeveloperData> {
+  const { summary, canonicalOwner, owned, matched } = await resolveDeveloperEntries(owner, types)
 
   const allTypeCounts: Record<PackageType, number> = {
     plugins: 0,
@@ -514,15 +590,6 @@ export async function loadDeveloperData(owner: string, types?: PackageType[]): P
     const pkgType = normalizePackageType(item.type)
     if (pkgType) allTypeCounts[pkgType]++
   }
-
-  const typeSet = types?.length ? new Set<PackageType>(types) : undefined
-  const matched = typeSet
-    ? owned.filter(({ item }) => {
-        const pkgType = normalizePackageType(item.type)
-        return pkgType !== undefined && typeSet.has(pkgType)
-      })
-    : owned
-  if (!matched.length) throw new ChartError('noPackagesInType', { owner: canonicalOwner })
 
   const authorCounts = new Map<string, number>()
   const packages: RichDeveloperPackage[] = []
@@ -574,22 +641,7 @@ export async function loadDeveloperData(owner: string, types?: PackageType[]): P
  * optionally narrows the aggregation to the requested package types.
  */
 export async function loadDeveloper(owner: string, types?: PackageType[]): Promise<DeveloperProfile> {
-  const wanted = owner.toLowerCase()
-  const summary = await loadSummary()
-  const owned: { item: SummaryPackage; owner: string; repo: string }[] = []
-  for (const item of summary.packages ?? []) {
-    const parts = repoParts(item.repo)
-    if (parts && parts[0].toLowerCase() === wanted) {
-      owned.push({ item, owner: parts[0], repo: `${parts[0]}/${parts[1]}` })
-    }
-  }
-  if (!owned.length) throw new ChartError('developerNotFound', { owner })
-  const canonicalOwner = owned[0]!.owner
-  const typeSet = types?.length ? new Set<PackageType>(types) : undefined
-  const matched = typeSet
-    ? owned.filter(({ item }) => typeof item.type === 'string' && PACKAGE_TYPES.has(item.type) && typeSet.has(item.type as PackageType))
-    : owned
-  if (!matched.length) throw new ChartError('noPackagesInType', { owner: canonicalOwner })
+  const { summary, canonicalOwner, matched } = await resolveDeveloperEntries(owner, types)
 
   let totalDownloads = 0
   let downloadDelta24h = 0
@@ -745,6 +797,11 @@ async function fetchWithAllowedRedirects(
   return undefined
 }
 
+interface InlineRasterResult {
+  dataUri: string
+  byteLength: number
+}
+
 /** Best-effort cached raster fetch encoded as an inline base64 data URI. */
 async function loadInlineRaster(
   url: string,
@@ -752,19 +809,21 @@ async function loadInlineRaster(
   cacheControl: string,
   timeout: number,
   isAllowed: (candidate: string | undefined) => candidate is string,
-): Promise<string | undefined> {
+): Promise<InlineRasterResult | undefined> {
   if (!isAllowed(url)) return undefined
-  try {
-    const hit = await caches.default.match(url)
-    if (hit) {
-      const mime = avatarMimeType(hit.headers.get('content-type'))
-      const bytes = await readBytesWithLimit(hit, maxBytes)
-      if (mime && bytes && bytes.length > 0) {
-        return `data:${mime};base64,${bytesToBase64(bytes)}`
+  if (typeof caches !== 'undefined') {
+    try {
+      const hit = await caches.default.match(url)
+      if (hit) {
+        const mime = avatarMimeType(hit.headers.get('content-type'))
+        const bytes = await readBytesWithLimit(hit, maxBytes)
+        if (mime && bytes && bytes.length > 0) {
+          return { dataUri: `data:${mime};base64,${bytesToBase64(bytes)}`, byteLength: bytes.byteLength }
+        }
       }
+    } catch {
+      /* fall through to network */
     }
-  } catch {
-    /* fall through to network */
   }
   const response = await fetchWithAllowedRedirects(
     url,
@@ -784,17 +843,13 @@ async function loadInlineRaster(
   }
   const bytes = await readBytesWithLimit(response, maxBytes)
   if (!bytes || !bytes.length) return undefined
-  try {
-    await caches.default.put(
-      url,
-      new Response(bytes.slice(), {
-        headers: { 'Content-Type': mime, 'Cache-Control': cacheControl },
-      }),
-    )
-  } catch {
-    /* caching is best-effort */
-  }
-  return `data:${mime};base64,${bytesToBase64(bytes)}`
+  scheduleCachePut(
+    url,
+    new Response(bytes.slice(), {
+      headers: { 'Content-Type': mime, 'Cache-Control': cacheControl },
+    }),
+  )
+  return { dataUri: `data:${mime};base64,${bytesToBase64(bytes)}`, byteLength: bytes.byteLength }
 }
 
 /**
@@ -806,26 +861,43 @@ async function loadInlineRaster(
  */
 export async function loadAvatar(owner: string): Promise<string | undefined> {
   const url = `https://github.com/${encodeURIComponent(owner.toLowerCase())}.png?size=64`
-  return loadInlineRaster(url, MAX_AVATAR_BYTES, AVATAR_CACHE_CONTROL, 5_000, isAllowedAvatarUrl)
+  const result = await loadInlineRaster(url, MAX_AVATAR_BYTES, AVATAR_CACHE_CONTROL, 5_000, isAllowedAvatarUrl)
+  return result?.dataUri
+}
+
+export interface PackageIconBudget {
+  /** Use stricter per-icon and total payload caps suited for resvg PNG rasterisation. */
+  png?: boolean
+  maxBytesPerIcon?: number
+  maxTotalBytes?: number
 }
 
 /**
  * Fetch and base64-encode icons for a list of bazaar packages in parallel.
  *
- * Each icon uses a short timeout (3s) and strict host/MIME/size checks. Missing,
- * timed-out or failing icons are omitted from the returned map so the renderer
- * falls back to the existing category-colored dot for that row.
+ * Each icon uses a short timeout (3s) and strict host/MIME/size checks. A total
+ * inline payload budget is enforced in package priority order (stricter for PNG
+ * rasterisation), and any omitted icon falls back cleanly to the category dot.
  */
-export async function loadPackageIcons(packages: readonly DeveloperPackage[]): Promise<Map<string, string>> {
+export async function loadPackageIcons(packages: readonly DeveloperPackage[], budget: PackageIconBudget = {}): Promise<Map<string, string>> {
   const icons = new Map<string, string>()
   if (!packages.length) return icons
-  await Promise.all(
+  const maxBytesPerIcon = budget.maxBytesPerIcon ?? (budget.png ? MAX_PNG_ICON_BYTES : MAX_ICON_BYTES)
+  const maxTotalBytes = budget.maxTotalBytes ?? (budget.png ? MAX_PNG_TOTAL_ICON_BYTES : MAX_SVG_TOTAL_ICON_BYTES)
+  const fetched = await Promise.all(
     packages.map(async (pkg) => {
-      if (!isAllowedIconUrl(pkg.iconURL)) return
-      const dataUri = await loadInlineRaster(pkg.iconURL, MAX_ICON_BYTES, ICON_CACHE_CONTROL, 3_000, isAllowedIconUrl)
-      if (dataUri) icons.set(pkg.name, dataUri)
+      if (!isAllowedIconUrl(pkg.iconURL)) return undefined
+      return loadInlineRaster(pkg.iconURL, maxBytesPerIcon, ICON_CACHE_CONTROL, 3_000, isAllowedIconUrl)
     }),
   )
+  let totalBytes = 0
+  for (let i = 0; i < packages.length; i++) {
+    const item = fetched[i]
+    if (!item) continue
+    if (totalBytes + item.byteLength > maxTotalBytes) continue
+    totalBytes += item.byteLength
+    icons.set(packages[i]!.name, item.dataUri)
+  }
   return icons
 }
 
@@ -859,14 +931,16 @@ function pickLocale(map: Record<string, unknown>, keys: readonly string[]): stri
 
 /** Best-effort cached JSON fetch for optional enrichment sources. */
 async function cachedJson<T>(url: string, cacheControl: string, timeout = 5_000): Promise<T | undefined> {
-  try {
-    const hit = await caches.default.match(url)
-    if (hit) {
-      const bytes = await readBytesWithLimit(hit, MAX_JSON_BYTES)
-      if (bytes) return JSON.parse(new TextDecoder().decode(bytes)) as T
+  if (typeof caches !== 'undefined') {
+    try {
+      const hit = await caches.default.match(url)
+      if (hit) {
+        const bytes = await readBytesWithLimit(hit, MAX_JSON_BYTES)
+        if (bytes) return JSON.parse(new TextDecoder().decode(bytes)) as T
+      }
+    } catch {
+      /* fall through to network */
     }
-  } catch {
-    /* fall through to network */
   }
   let response: Response
   try {
@@ -886,11 +960,7 @@ async function cachedJson<T>(url: string, cacheControl: string, timeout = 5_000)
   try {
     const text = new TextDecoder().decode(bytes)
     const parsed = JSON.parse(text) as T
-    try {
-      await caches.default.put(url, new Response(text, { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': cacheControl } }))
-    } catch {
-      /* caching is best-effort */
-    }
+    scheduleCachePut(url, new Response(text, { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': cacheControl } }))
     return parsed
   } catch {
     return undefined
@@ -1062,19 +1132,7 @@ function point(t: number, stats: Stats): ChartPoint | undefined {
  * 24h deltas and sparklines) for the structured chart data API.
  */
 export async function loadPackageData(repo: string): Promise<PackageData> {
-  const wanted = repo.toLowerCase()
-  const summary = await loadSummary()
-  const summaryPkg = summary.packages?.find((item) => repoNames(item.repo).includes(wanted))
-  let name = summaryPkg?.name
-  if (!name) {
-    try {
-      const index = await json<Record<string, unknown>>(INDEX_URL)
-      name = findInIndex(index, wanted)
-    } catch {
-      // Preserve the actionable not-found response if the secondary index is unavailable.
-    }
-  }
-  if (!name) throw new ChartError('packageNotFound', { repo })
+  const { name, summary, summaryPkg } = await resolvePackageEntry(repo)
 
   const detail = await loadDetail(name)
   let history: RichHistoryPoint[] = []
@@ -1170,7 +1228,7 @@ async function loadDetail(name: string): Promise<PackageDetail | undefined> {
  * instead.
  */
 export async function loadPackage(repo: string): Promise<PackageHistory> {
-  const name = await resolvePackage(repo)
+  const { name } = await resolvePackageEntry(repo)
   const detail = await loadDetail(name)
   if (detail) {
     assertSchema(detail)

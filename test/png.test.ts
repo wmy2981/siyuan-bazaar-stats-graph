@@ -77,6 +77,32 @@ describe('PNG fonts', () => {
       error.mockRestore()
     }
   })
+
+  it('downloads multiple font weights in parallel', async () => {
+    const multiCss = [
+      "@font-face { font-family: 'Noto Sans'; font-weight: 400; src: url(https://fonts.gstatic.com/s/w400.ttf) format('truetype'); }",
+      "@font-face { font-family: 'Noto Sans'; font-weight: 600; src: url(https://fonts.gstatic.com/s/w600.ttf) format('truetype'); }",
+      "@font-face { font-family: 'Noto Sans'; font-weight: 700; src: url(https://fonts.gstatic.com/s/w700.ttf) format('truetype'); }",
+    ].join('\n')
+    let inFlight = 0
+    let maxInFlight = 0
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input)
+      if (url.includes('fonts.googleapis.com')) return new Response(multiCss)
+      inFlight++
+      maxInFlight = Math.max(maxInFlight, inFlight)
+      await new Promise((resolve) => setTimeout(resolve, 15))
+      inFlight--
+      return new Response(new Uint8Array([1, 2]))
+    })
+    try {
+      const { buffers } = await loadFonts('<svg><text>Hello</text></svg>', 'en')
+      expect(buffers).toHaveLength(3)
+      expect(maxInFlight).toBe(3)
+    } finally {
+      fetchMock.mockRestore()
+    }
+  })
 })
 
 describe('PNG rasteriser recovery', () => {

@@ -24,6 +24,7 @@ import {
   loadPackage,
   loadPackageData,
   loadPackageIcons,
+  setCacheScheduler,
 } from './data'
 import { renderDeveloperCard, type DeveloperCardOptions } from './developer'
 import docsHtml from './docs/swagger.html?raw'
@@ -31,9 +32,21 @@ import docsScript from './docs/swagger.js?raw'
 import type { ResolvedLanguage } from './fonts'
 import { localizeError } from './i18n'
 import openapiSpec from './openapi.yaml?raw'
-import { parseChartDataOptions, parseDeveloperDataOptions, parseDeveloperOptions, parseOptions, sliceHistory } from './options'
+import {
+  canonicalChartDataUrl,
+  canonicalChartUrl,
+  canonicalDeveloperDataUrl,
+  canonicalDeveloperUrl,
+  parseChartDataOptions,
+  parseDeveloperDataOptions,
+  parseDeveloperOptions,
+  parseOptions,
+  sliceHistory,
+} from './options'
 import { svgToPng } from './png'
 import { buildChartData, buildDeveloperData, buildErrorData, isUpstreamError } from './structured'
+
+setCacheScheduler(waitUntil)
 
 /** Owner and repo path shapes shared by all API routes; mirrors GitHub's slug rules. */
 const ownerSlug = '([A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))'
@@ -175,8 +188,12 @@ async function handleDataRequest(request: Request, url: URL): Promise<Response> 
     return jsonError(url, error, isHead)
   }
 
-  const cacheKey = new Request(url.toString(), { method: 'GET' })
-  const staleUrl = new URL(url)
+  const canonicalUrl =
+    chartMatch && chartOptions
+      ? canonicalChartDataUrl(url.origin, chartMatch[1]!, chartMatch[2]!, chartOptions, url)
+      : canonicalDeveloperDataUrl(url.origin, devMatch![1]!, devOptions!)
+  const cacheKey = new Request(canonicalUrl, { method: 'GET' })
+  const staleUrl = new URL(canonicalUrl)
   staleUrl.searchParams.set('_stale', '1')
   const staleKey = new Request(staleUrl.toString(), { method: 'GET' })
 
@@ -190,12 +207,12 @@ async function handleDataRequest(request: Request, url: URL): Promise<Response> 
     if (chartMatch && chartOptions) {
       const pkg = await loadPackageData(`${chartMatch[1]}/${chartMatch[2]}`)
       const localized = pkg.type ? (await loadLocalizedMeta([pkg])).get(pkg.name) : undefined
-      payload = buildChartData(pkg, chartOptions, url.origin, url.toString(), fetchedAt, localized)
+      payload = buildChartData(pkg, chartOptions, url.origin, canonicalUrl, fetchedAt, localized)
       dataStale = pkg.stale
     } else if (devMatch && devOptions) {
       const dev = await loadDeveloperData(devMatch[1]!, devOptions.types)
       const localized = await loadLocalizedMeta(dev.packages)
-      payload = buildDeveloperData(dev, devOptions, url.origin, url.toString(), fetchedAt, localized)
+      payload = buildDeveloperData(dev, devOptions, url.origin, canonicalUrl, fetchedAt, localized)
     }
     const response = jsonData(payload, 200, false, 'MISS', false, {
       'X-Fetched-At': fetchedAt,
@@ -305,21 +322,33 @@ export default {
     if (!chartMatch && !devMatch) {
       return isPng ? pngError(url, new ChartError('invalidChartUrl')) : svg(errorChart(url, new ChartError('invalidChartUrl')), 200, true)
     }
-    const cacheKey = new Request(url.toString(), { method: 'GET' })
-    const staleUrl = new URL(url)
+    let chartOptions: ReturnType<typeof parseOptions> | undefined
+    let devOptions: ReturnType<typeof parseDeveloperOptions> | undefined
+    try {
+      if (chartMatch) chartOptions = parseOptions(url, isPng)
+      else devOptions = parseDeveloperOptions(url, isPng)
+    } catch (cause) {
+      const error = cause instanceof ChartError ? cause : new ChartError('renderFailed')
+      return isPng ? pngError(url, error) : svg(errorChart(url, error), 200, true)
+    }
+    const canonicalUrl =
+      chartMatch && chartOptions
+        ? canonicalChartUrl(url.origin, isPng, chartMatch[1]!, chartMatch[2]!, chartOptions, url)
+        : canonicalDeveloperUrl(url.origin, isPng, devMatch![1]!, devOptions!)
+    const cacheKey = new Request(canonicalUrl, { method: 'GET' })
+    const staleUrl = new URL(canonicalUrl)
     staleUrl.searchParams.set('_stale', '1')
     const staleKey = new Request(staleUrl.toString(), { method: 'GET' })
     try {
       let response: Response
-      if (chartMatch) {
-        const options = parseOptions(url, isPng)
+      if (chartMatch && chartOptions) {
         const cached = await caches.default.match(cacheKey)
         if (cached) return cacheHit(cached)
         const pkg = await loadPackage(`${chartMatch[1]}/${chartMatch[2]}`)
         const history = sliceHistory(
           pkg.history,
-          options.start === undefined ? undefined : options.start * 1000,
-          options.end === undefined ? undefined : options.end * 1000,
+          chartOptions.start === undefined ? undefined : chartOptions.start * 1000,
+          chartOptions.end === undefined ? undefined : chartOptions.end * 1000,
         )
         if (!history.length) throw new ChartError('noHistoryInRange')
         // The last-updated line uses the full upstream history, not the sliced
@@ -330,26 +359,31 @@ export default {
         // parseOptions() already limited to light, dark or transparent — becomes a
         // fixed palette, with the background card dropped only for transparent. A
         // fixed card is square, so an image viewer has no corner pixel to tint.
-        const lang: ResolvedLanguage = options.lang === 'zh' ? 'zh' : 'en'
+        const lang: ResolvedLanguage = chartOptions.lang === 'zh' ? 'zh' : 'en'
         const renderOptions: ChartOptions = isPng
-          ? { ...options, lang, theme: options.theme === 'dark' ? 'dark' : 'light', transparent: options.theme === 'transparent', squareCard: true }
-          : options
+          ? {
+              ...chartOptions,
+              lang,
+              theme: chartOptions.theme === 'dark' ? 'dark' : 'light',
+              transparent: chartOptions.theme === 'transparent',
+              squareCard: true,
+            }
+          : chartOptions
         const chart = renderChart(history, { ...renderOptions, lastUpdated: Number.isFinite(lastUpdated) ? lastUpdated : undefined })
         response = isPng ? png(await svgToPng(chart, lang)) : svg(chart)
         if (pkg.stale) response.headers.set('X-Data-Stale', 'true')
-      } else {
-        const options = parseDeveloperOptions(url, isPng)
+      } else if (devMatch && devOptions) {
         const cached = await caches.default.match(cacheKey)
         if (cached) return cacheHit(cached)
-        const profile = await loadDeveloper(devMatch![1]!, options.types)
-        const needAvatar = options.title !== false && !options.hide.includes('avatar')
-        const needTopList = options.layout === 'full' && !options.hide.includes('packages') && profile.packages.length > 0
-        const topPackages = needTopList ? profile.packages.slice(0, options.limit) : []
-        const needIcons = needTopList && options.icons === true
+        const profile = await loadDeveloper(devMatch[1]!, devOptions.types)
+        const needAvatar = devOptions.title !== false && !devOptions.hide.includes('avatar')
+        const needTopList = devOptions.layout === 'full' && !devOptions.hide.includes('packages') && profile.packages.length > 0
+        const topPackages = needTopList ? profile.packages.slice(0, devOptions.limit) : []
+        const needIcons = needTopList && devOptions.icons === true
         const [avatar, localizedNames, packageIcons] = await Promise.all([
           needAvatar ? loadAvatar(profile.owner) : Promise.resolve(undefined),
           needTopList ? loadLocalizedNames(topPackages) : Promise.resolve(undefined),
-          needIcons ? loadPackageIcons(topPackages) : Promise.resolve(undefined),
+          needIcons ? loadPackageIcons(topPackages, { png: isPng }) : Promise.resolve(undefined),
         ])
         const enriched = {
           ...profile,
@@ -364,12 +398,20 @@ export default {
               }
             : {}),
         }
-        const lang: ResolvedLanguage = options.lang === 'zh' ? 'zh' : 'en'
+        const lang: ResolvedLanguage = devOptions.lang === 'zh' ? 'zh' : 'en'
         const renderOptions: DeveloperCardOptions = isPng
-          ? { ...options, lang, theme: options.theme === 'dark' ? 'dark' : 'light', transparent: options.theme === 'transparent', squareCard: true }
-          : options
+          ? {
+              ...devOptions,
+              lang,
+              theme: devOptions.theme === 'dark' ? 'dark' : 'light',
+              transparent: devOptions.theme === 'transparent',
+              squareCard: true,
+            }
+          : devOptions
         const card = renderDeveloperCard(enriched, renderOptions)
         response = isPng ? png(await svgToPng(card, lang)) : svg(card)
+      } else {
+        throw new ChartError('invalidChartUrl')
       }
       response.headers.set('X-Fetched-At', new Date().toISOString())
       const staleCopy = response.clone()

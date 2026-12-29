@@ -367,3 +367,82 @@ export function parseDeveloperOptions(url: URL, png = false): DeveloperCardOptio
     updated: bool('updated', true),
   }
 }
+
+/** Build a sorted, default-stripped query string from key/value pairs. */
+function canonicalQuery(entries: [string, string][]): string {
+  if (!entries.length) return ''
+  const params = new URLSearchParams()
+  for (const [key, value] of entries.sort((a, b) => a[0].localeCompare(b[0]))) {
+    params.set(key, value)
+  }
+  return `?${params.toString()}`
+}
+
+/** Canonical cache URL for /api/chart/{owner}/{repo} and /api/png/chart/{owner}/{repo}. */
+export function canonicalChartUrl(origin: string, isPng: boolean, owner: string, repo: string, options: ChartOptions, rawUrl: URL): string {
+  const entries: [string, string][] = []
+  const defaultTheme: Theme = isPng ? 'light' : 'auto'
+  const metricsValue = options.metrics.join(',')
+  if (metricsValue !== 'downloads') entries.push(['metrics', metricsValue])
+  if (options.theme !== defaultTheme) entries.push(['theme', options.theme])
+  if (options.lang !== 'auto') entries.push(['lang', options.lang])
+  if (options.width !== 800) entries.push(['width', String(options.width)])
+  if (options.height !== 400) entries.push(['height', String(options.height)])
+  if (!options.title) entries.push(['title', 'false'])
+  if (!options.legend) entries.push(['legend', 'false'])
+  if (!options.grid) entries.push(['grid', 'false'])
+  if (options.area) entries.push(['area', 'true'])
+  if (options.updated === false) entries.push(['updated', 'false'])
+  const rawRange = rawUrl.searchParams.get('range')
+  if (rawRange && rawRange !== 'all') entries.push(['range', rawRange])
+  const rawStart = rawUrl.searchParams.get('start')
+  if (rawStart) entries.push(['start', rawStart])
+  const rawEnd = rawUrl.searchParams.get('end')
+  if (rawEnd) entries.push(['end', rawEnd])
+  const prefix = isPng ? '/api/png/chart' : '/api/chart'
+  return `${origin}${prefix}/${owner.toLowerCase()}/${repo.toLowerCase()}${canonicalQuery(entries)}`
+}
+
+/** Canonical cache URL for /api/developer/{owner} and /api/png/developer/{owner}. */
+export function canonicalDeveloperUrl(origin: string, isPng: boolean, owner: string, options: DeveloperCardOptions): string {
+  const entries: [string, string][] = []
+  const defaultTheme: Theme = isPng ? 'light' : 'auto'
+  if (options.layout !== 'full') entries.push(['layout', options.layout])
+  if (options.types?.length) entries.push(['type', options.types.join(',')])
+  if (options.limit !== 5) entries.push(['limit', String(options.limit)])
+  if (options.hide.length) entries.push(['hide', options.hide.join(',')])
+  if (options.name !== undefined) entries.push(['name', options.name])
+  if (options.icons) entries.push(['icons', 'true'])
+  if (options.theme !== defaultTheme) entries.push(['theme', options.theme])
+  if (options.lang !== 'auto') entries.push(['lang', options.lang])
+  if (options.width !== 540) entries.push(['width', String(options.width)])
+  if (options.height !== undefined) entries.push(['height', String(options.height)])
+  if (!options.title) entries.push(['title', 'false'])
+  if (!options.updated) entries.push(['updated', 'false'])
+  const prefix = isPng ? '/api/png/developer' : '/api/developer'
+  return `${origin}${prefix}/${owner.toLowerCase()}${canonicalQuery(entries)}`
+}
+
+/** Canonical cache and self URL for /api/data/chart/{owner}/{repo}. */
+export function canonicalChartDataUrl(origin: string, owner: string, repo: string, options: ChartDataOptions, rawUrl: URL): string {
+  const entries: [string, string][] = []
+  const metricsValue = options.metrics.join(',')
+  if (metricsValue !== 'downloads,rating,ratings') entries.push(['metrics', metricsValue])
+  if (options.range === '30d' || options.range === '90d' || options.range === '1y') entries.push(['range', options.range])
+  const rawStart = rawUrl.searchParams.get('start')
+  if (rawStart) entries.push(['start', rawStart])
+  const rawEnd = rawUrl.searchParams.get('end')
+  if (rawEnd) entries.push(['end', rawEnd])
+  if (options.lang !== 'auto') entries.push(['lang', options.lang])
+  return `${origin}/api/data/chart/${owner.toLowerCase()}/${repo.toLowerCase()}${canonicalQuery(entries)}`
+}
+
+/** Canonical cache and self URL for /api/data/developer/{owner}. */
+export function canonicalDeveloperDataUrl(origin: string, owner: string, options: DeveloperDataOptions): string {
+  const entries: [string, string][] = []
+  if (options.types?.length) entries.push(['type', options.types.join(',')])
+  if (options.sort !== 'downloads') entries.push(['sort', options.sort])
+  if (options.limit !== undefined) entries.push(['limit', String(options.limit)])
+  if (options.lang !== 'auto') entries.push(['lang', options.lang])
+  return `${origin}/api/data/developer/${owner.toLowerCase()}${canonicalQuery(entries)}`
+}

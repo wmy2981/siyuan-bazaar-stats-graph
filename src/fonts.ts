@@ -17,6 +17,7 @@
  * an error.
  */
 import type { ChartLanguage } from './chart'
+import { readBytesWithLimit, scheduleCachePut } from './data'
 
 /** A language with auto already resolved; PNG output is always single-language. */
 export type ResolvedLanguage = Exclude<ChartLanguage, 'auto'>
@@ -29,6 +30,10 @@ const WEIGHTS = '400;600;700'
 const TTF_USER_AGENT = 'Mozilla/5.0'
 /** Font files are immutable once published, so the cached copy can live a year. */
 const FONT_CACHE_CONTROL = 'public, max-age=31536000, immutable'
+/** Cap on Google Fonts CSS stylesheet responses. */
+const MAX_FONT_CSS_BYTES = 64 * 1024
+/** Cap on one TrueType subset binary so an unexpected full font never exhausts Worker memory. */
+const MAX_FONT_BYTES = 2 * 1024 * 1024
 
 /** Decode basic XML character references inside <text> nodes so font subsetting sees drawn glyphs. */
 function decodeXml(value: string): string {
@@ -50,18 +55,23 @@ function drawnText(svg: string): string {
 const CJK_GLYPHS = /[\u3000-\u9fff\uf900-\ufaff\uff00-\uffef]/
 
 /**
- * Fetch bytes through the Cache API.
+ * Fetch bytes through the Cache API with a hard streaming byte limit.
  *
- * Every failure mode — a cache error, a network error, a non-200 — resolves to
- * null rather than throwing, because a font is an enhancement to the raster,
- * not a precondition for answering the request.
+ * Every failure mode — a cache error, a network error, a non-200 or an
+ * oversized body — resolves to null rather than throwing, because a font is an
+ * enhancement to the raster, not a precondition for answering the request.
  */
-async function cachedBytes(url: string, headers?: Record<string, string>): Promise<Uint8Array | null> {
-  try {
-    const hit = await caches.default.match(url)
-    if (hit) return new Uint8Array(await hit.arrayBuffer())
-  } catch {
-    /* fall through to the network */
+async function cachedBytes(url: string, maxBytes: number, headers?: Record<string, string>): Promise<Uint8Array | null> {
+  if (typeof caches !== 'undefined') {
+    try {
+      const hit = await caches.default.match(url)
+      if (hit) {
+        const cached = await readBytesWithLimit(hit, maxBytes)
+        if (cached) return cached
+      }
+    } catch {
+      /* fall through to the network */
+    }
   }
   let response: Response
   try {
@@ -69,18 +79,18 @@ async function cachedBytes(url: string, headers?: Record<string, string>): Promi
   } catch {
     return null
   }
-  if (!response.ok) return null
-  const bytes = new Uint8Array(await response.arrayBuffer())
-  try {
-    await caches.default.put(
-      url,
-      new Response(bytes.slice(), {
-        headers: { 'Content-Type': response.headers.get('content-type') ?? 'application/octet-stream', 'Cache-Control': FONT_CACHE_CONTROL },
-      }),
-    )
-  } catch {
-    /* caching is best-effort */
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => {})
+    return null
   }
+  const bytes = await readBytesWithLimit(response, maxBytes)
+  if (!bytes) return null
+  scheduleCachePut(
+    url,
+    new Response(bytes.slice(), {
+      headers: { 'Content-Type': response.headers.get('content-type') ?? 'application/octet-stream', 'Cache-Control': FONT_CACHE_CONTROL },
+    }),
+  )
   return bytes
 }
 
@@ -100,16 +110,18 @@ export async function loadFonts(svg: string, lang: ResolvedLanguage): Promise<{ 
   const family = lang === 'zh' || CJK_GLYPHS.test(raw) ? FAMILIES.zh : FAMILIES[lang]
   const text = encodeURIComponent(raw)
   const stylesheet = `https://fonts.googleapis.com/css2?family=${family.replaceAll(' ', '+')}:wght@${WEIGHTS}&text=${text}`
-  const cssBytes = await cachedBytes(stylesheet, { 'User-Agent': TTF_USER_AGENT })
+  const cssBytes = await cachedBytes(stylesheet, MAX_FONT_CSS_BYTES, { 'User-Agent': TTF_USER_AGENT })
   if (!cssBytes) {
     console.error('Font stylesheet unavailable', stylesheet)
     return { buffers: [], family }
   }
-  const buffers: Uint8Array[] = []
-  for (const url of fontUrls(new TextDecoder().decode(cssBytes))) {
-    const font = await cachedBytes(url)
-    if (font) buffers.push(font)
-    else console.error('Font file unavailable', url)
-  }
-  return { buffers, family }
+  const urls = fontUrls(new TextDecoder().decode(cssBytes))
+  const loaded = await Promise.all(
+    urls.map(async (url) => {
+      const font = await cachedBytes(url, MAX_FONT_BYTES)
+      if (!font) console.error('Font file unavailable', url)
+      return font
+    }),
+  )
+  return { buffers: loaded.filter((font): font is Uint8Array => font !== null), family }
 }

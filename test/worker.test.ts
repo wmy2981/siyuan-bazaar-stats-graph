@@ -251,6 +251,32 @@ describe('SVG Worker', () => {
     expect(puts[1][1].headers.get('cache-control')).toContain('s-maxage=86400')
     expect(puts[1][1].headers.get('cdn-cache-control')).toBe('max-age=86400')
   })
+  it('normalizes cache keys across query order, defaults, path casing, and trailing slashes', async () => {
+    const entries = new Map<string, Response>()
+    const originalPut = vi.mocked(caches.default.put).getMockImplementation()
+    const originalMatch = vi.mocked(caches.default.match).getMockImplementation()
+    try {
+      vi.mocked(caches.default.put).mockImplementation(async (request, response) => {
+        entries.set(request instanceof Request ? request.url : String(request), response.clone())
+      })
+      vi.mocked(caches.default.match).mockImplementation(async (request) => {
+        const hit = entries.get(request instanceof Request ? request.url : String(request))
+        return hit?.clone()
+      })
+      const first = await worker.fetch(new Request('https://charts.test/api/chart/owner/repo?area=true&theme=dark'))
+      expect(first.headers.get('x-chart-status')).toBe('ok')
+      expect(first.headers.get('x-cache')).toBe('MISS')
+      const callsAfterFirst = vi.mocked(fetch).mock.calls.length
+      const second = await worker.fetch(new Request('https://charts.test/api/chart/Owner/Repo/?theme=dark&width=800&metrics=downloads&area=true&title=true'))
+      expect(second.headers.get('x-cache')).toBe('HIT')
+      expect(vi.mocked(fetch).mock.calls.length).toBe(callsAfterFirst)
+    } finally {
+      if (originalPut) vi.mocked(caches.default.put).mockImplementation(originalPut)
+      else vi.mocked(caches.default.put).mockResolvedValue(undefined)
+      if (originalMatch) vi.mocked(caches.default.match).mockImplementation(originalMatch)
+      else vi.mocked(caches.default.match).mockResolvedValue(undefined)
+    }
+  })
   it('serves the fallback after the normal cache expires during upstream failure', async () => {
     const entries = new Map<string, { response: Response; expiresAt: number }>()
     const implementation = vi.mocked(fetch).getMockImplementation()!

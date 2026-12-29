@@ -542,4 +542,59 @@ describe('developer data', () => {
       { t: 20_000, d: 8, a: 5, c: 1 },
     ])
   })
+
+  it('enforces stricter per-icon and total payload budgets in PNG mode', async () => {
+    const fiftyKb = new Uint8Array(50 * 1024).fill(1)
+    const eightyKb = new Uint8Array(80 * 1024).fill(2)
+    mockFetch({
+      'https://oss.b3logfile.com/package/owner/a@1/icon.png': () => new Response(fiftyKb, { headers: { 'Content-Type': 'image/png' } }),
+      'https://oss.b3logfile.com/package/owner/b@1/icon.png': () => new Response(eightyKb, { headers: { 'Content-Type': 'image/png' } }),
+      'https://oss.b3logfile.com/package/owner/c@1/icon.png': () => new Response(fiftyKb, { headers: { 'Content-Type': 'image/png' } }),
+      'https://oss.b3logfile.com/package/owner/d@1/icon.png': () => new Response(fiftyKb, { headers: { 'Content-Type': 'image/png' } }),
+    })
+    const pkgs = [
+      {
+        name: 'a',
+        displayName: 'A',
+        iconURL: 'https://oss.b3logfile.com/package/owner/a@1/icon.png',
+        type: 'plugins' as const,
+        repo: 'owner/a',
+        downloads: 40,
+        ratingCount: 0,
+      },
+      {
+        name: 'b',
+        displayName: 'B',
+        iconURL: 'https://oss.b3logfile.com/package/owner/b@1/icon.png',
+        type: 'plugins' as const,
+        repo: 'owner/b',
+        downloads: 30,
+        ratingCount: 0,
+      },
+      {
+        name: 'c',
+        displayName: 'C',
+        iconURL: 'https://oss.b3logfile.com/package/owner/c@1/icon.png',
+        type: 'plugins' as const,
+        repo: 'owner/c',
+        downloads: 20,
+        ratingCount: 0,
+      },
+      {
+        name: 'd',
+        displayName: 'D',
+        iconURL: 'https://oss.b3logfile.com/package/owner/d@1/icon.png',
+        type: 'plugins' as const,
+        repo: 'owner/d',
+        downloads: 10,
+        ratingCount: 0,
+      },
+    ]
+    // In PNG mode: per-icon cap is 64 KiB (b=80 KiB rejected), and with custom 120 KiB total cap only a + c fit.
+    const pngIcons = await loadPackageIcons(pkgs, { png: true, maxTotalBytes: 120 * 1024 })
+    expect(pngIcons.has('a')).toBe(true)
+    expect(pngIcons.has('b')).toBe(false)
+    expect(pngIcons.has('c')).toBe(true)
+    expect(pngIcons.has('d')).toBe(false)
+  })
 })

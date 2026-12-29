@@ -263,3 +263,33 @@ describe('structured data parameters', () => {
     })
   })
 })
+
+describe('canonical cache URLs', () => {
+  it('normalizes casing, trailing slashes, parameter ordering, and redundant defaults', async () => {
+    const { canonicalChartUrl, canonicalDeveloperUrl, canonicalChartDataUrl, canonicalDeveloperDataUrl } = await import('../src/options')
+    const urlA = new URL('https://charts.test/api/chart/Owner/Repo/?theme=dark&range=30d&width=800&metrics=downloads&title=true')
+    const urlB = new URL('https://charts.test/api/chart/owner/repo?range=30d&theme=dark')
+    expect(canonicalChartUrl('https://charts.test', false, 'Owner', 'Repo', parseOptions(urlA), urlA)).toBe(
+      canonicalChartUrl('https://charts.test', false, 'owner', 'repo', parseOptions(urlB), urlB),
+    )
+    expect(canonicalChartUrl('https://charts.test', false, 'Owner', 'Repo', parseOptions(urlA), urlA)).toBe(
+      'https://charts.test/api/chart/owner/repo?range=30d&theme=dark',
+    )
+
+    const devA = new URL('https://charts.test/api/developer/Owner/?type=themes,plugins&limit=5&layout=full&theme=auto')
+    const devB = new URL('https://charts.test/api/developer/owner?type=plugins,themes')
+    expect(canonicalDeveloperUrl('https://charts.test', false, 'Owner', parseDeveloperOptions(devA))).toBe(
+      canonicalDeveloperUrl('https://charts.test', false, 'owner', parseDeveloperOptions(devB)),
+    )
+
+    const dataA = new URL('https://charts.test/api/data/chart/Owner/Repo/?lang=auto&metrics=downloads,rating,ratings&range=all')
+    expect(canonicalChartDataUrl('https://charts.test', 'Owner', 'Repo', parseChartDataOptions(dataA), dataA)).toBe(
+      'https://charts.test/api/data/chart/owner/repo',
+    )
+
+    const devDataA = new URL('https://charts.test/api/data/developer/Owner/?sort=downloads&lang=auto&type=themes,plugins')
+    expect(canonicalDeveloperDataUrl('https://charts.test', 'Owner', parseDeveloperDataOptions(devDataA))).toBe(
+      'https://charts.test/api/data/developer/owner?type=plugins%2Cthemes',
+    )
+  })
+})
