@@ -6,11 +6,11 @@ Static SVG trend charts and developer profile cards for [SiYuan Note](https://gi
 
 _Example chart using live data:_
 
-![Live chart for wmy2981/ai-title-siyuan](https://siyuan-bazaar-stats-graph.sr1.cc.cd/api/chart/wmy2981/ai-title-siyuan?metrics=downloads&range=90d&area=true)
+![Live chart for wmy2981/ai-title-siyuan](https://siyuan-bazaar-stats-graph.sr1.cc.cd/api/chart/wmy2981/ai-title-siyuan?metrics=downloads&range=90d&area=true&lang=en)
 
 _Example developer profile card:_
 
-![Developer profile card for wmy2981](https://siyuan-bazaar-stats-graph.sr1.cc.cd/api/developer/wmy2981?limit=5)
+![Developer profile card for wmy2981](https://siyuan-bazaar-stats-graph.sr1.cc.cd/api/developer/wmy2981?limit=5&lang=en)
 
 ## Chart builder
 
